@@ -13,14 +13,20 @@ trial has no score, and 2 when the task manifest or command is unusable.
 
 ## Input
 
-The task manifest supplies `id`, `revision` and `requiredTests`. Take it from a trusted
-checkout, never from the candidate.
+Take the task manifest from a trusted checkout, never from the candidate. It has to pass
+[the manifest validator](../schema/README.md) first, so keep it in its task directory.
 
 Each run directory holds what the evaluator recorded for one build:
 
 - `run.json`, for example [the reference fixture](../tests/grader/fixtures/reference/run.json).
   `status` is `tests-finished`, `build-failed`, `timed-out` or `infrastructure-error`.
   `exitCode` belongs to the test command and is null unless tests finished.
+  `environment` describes the machine and the simulator chosen for the run, even if that
+  simulator then failed to start:
+  - `xcodeBuild` from `xcodebuild -version`
+  - `sdkVersion` from `xcrun --sdk iphonesimulator --show-sdk-version`
+  - `runtimeVersion` and `runtimeBuild` from `version` and `buildversion` in `xcrun simctl list -j`
+  - `swiftVersion` and `architecture`
 - `results.json`, only when tests ran:
   `xcrun xcresulttool get test-results tests --path tests.xcresult > results.json`
 
@@ -35,8 +41,12 @@ candidate. It shows whether a failure belongs to the candidate or to the machine
 | `test-failure` | true | A required test failed |
 | `build-failure` | true | The candidate did not build |
 | `timeout` | true | The candidate ran out of time |
-| `infrastructure-failure` | false | The control failed too |
+| `infrastructure-failure` | false | The control failed too, or the SDK or simulator is wrong for the task |
 | `invalid` | null | The evidence is missing, incomplete or contradictory |
+
+The SDK must be at least the task's `minimumSDK`. The simulator must be the task's
+`simulatorRuntime`, though its patch release may differ. Xcode's report must name the same
+simulator version that `run.json` records, otherwise the evidence is `invalid`.
 
 The four scored outcomes need a passing control. `invalid` means someone has to look. It is
 not an exclusion, because a candidate can cause a skipped or missing test and must not
@@ -54,7 +64,7 @@ assertion, and the command itself exits 0.
 
 ## Calibration
 
-On a Mac with Xcode and an iPhone simulator, this grades real results for the reference, the
+On a Mac with Xcode and an iPhone simulator of the version the task names, this grades real results for the reference, the
 starter, a candidate that does not compile and one that exits early:
 
 ```sh
