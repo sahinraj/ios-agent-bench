@@ -19,6 +19,7 @@ Take the task manifest from a trusted checkout, never from the candidate. It has
 Each run directory holds what the evaluator recorded for one build:
 
 - `run.json`, for example [the reference fixture](../tests/grader/fixtures/reference/run.json).
+  `schemaVersion` is 2. Version 1 records are `invalid` because they have no `environment`.
   `status` is `tests-finished`, `build-failed`, `timed-out` or `infrastructure-error`.
   `exitCode` belongs to the test command and is null unless tests finished.
   `environment` describes the machine and the simulator chosen for the run, even if that
@@ -46,7 +47,8 @@ candidate. It shows whether a failure belongs to the candidate or to the machine
 
 The SDK must be at least the task's `minimumSDK`. The simulator must be the task's
 `simulatorRuntime`, though its patch release may differ. Xcode's report must name the same
-simulator version that `run.json` records, otherwise the evidence is `invalid`.
+simulator version that `run.json` records, otherwise the evidence is `invalid`. That comes
+first: a wrong environment excludes a trial only when neither run's evidence is `invalid`.
 
 The four scored outcomes need a passing control. `invalid` means someone has to look. It is
 not an exclusion, because a candidate can cause a skipped or missing test and must not

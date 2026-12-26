@@ -97,10 +97,14 @@ def environment_problems(environment, task):
 
 def read_run(folder, task):
     run = read_json(folder / "run.json")
+    version = run.get("schemaVersion") if isinstance(run, dict) else None
+    if is_integer(version) and version == 1:
+        raise Unusable("run.json schemaVersion 1 has no environment evidence. "
+                       "Record the run again as version 2, which requires an environment object")
     if not isinstance(run, dict) or set(run) != RUN_FIELDS:
         raise Unusable(f"run.json must have exactly these fields: {', '.join(sorted(RUN_FIELDS))}")
-    if not is_integer(run["schemaVersion"]) or run["schemaVersion"] != 1:
-        raise Unusable("run.json schemaVersion must be 1")
+    if not is_integer(version) or version != 2:
+        raise Unusable("run.json schemaVersion must be 2")
     if run["taskId"] != task["id"]:
         raise Unusable("run.json taskId does not match the task")
     if not is_integer(run["taskRevision"]) or run["taskRevision"] != task["revision"]:
@@ -232,14 +236,15 @@ def grade(task_path, candidate_path, control_path):
     reasons = [f"candidate: {r}" for r in reasons] + [f"control: {r}" for r in control_reasons]
     environments = [(run["environmentId"], run["environment"]) for run in runs.values()]
     mismatches = environment_problems(environments[0][1], task) if len(runs) == 2 else []
+    reasons += mismatches
     if len(runs) == 2 and environments[0] != environments[1]:
         outcome = "invalid"
         reasons.append("candidate and control ran in different environments")
+    elif control == "invalid" or (mismatches and outcome == "invalid"):
+        # The recorded environment only excludes a trial when no evidence contradicts it.
+        outcome = "invalid"
     elif mismatches:
         outcome = "infrastructure-failure"
-        reasons += mismatches
-    elif control == "invalid":
-        outcome = "invalid"
     elif control != "passed":
         outcome = "infrastructure-failure"
     elif outcome == "infrastructure-error":
