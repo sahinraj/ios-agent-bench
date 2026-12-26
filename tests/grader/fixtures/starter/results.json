@@ -1,0 +1,80 @@
+{
+  "devices": [
+    {
+      "deviceName": "iPhone",
+      "osVersion": "26.2",
+      "platform": "iOS Simulator"
+    }
+  ],
+  "testPlanConfigurations": [
+    {
+      "configurationId": "1",
+      "configurationName": "Default"
+    }
+  ],
+  "testNodes": [
+    {
+      "name": "Calibration",
+      "nodeType": "Test Plan",
+      "result": "Failed",
+      "children": [
+        {
+          "name": "CalibrationTests",
+          "nodeType": "Unit test bundle",
+          "result": "Failed",
+          "children": [
+            {
+              "name": "SelectionTests",
+              "nodeType": "Test Suite",
+              "result": "Failed",
+              "children": [
+                {
+                  "name": "testDeletionAndReinsertion()",
+                  "nodeType": "Test Case",
+                  "nodeIdentifier": "SelectionTests/testDeletionAndReinsertion()",
+                  "duration": "0.01s",
+                  "result": "Failed",
+                  "children": [
+                    {
+                      "name": "SelectionTests.swift:1: XCTAssertEqual failed",
+                      "nodeType": "Failure Message",
+                      "result": "Failed"
+                    }
+                  ]
+                },
+                {
+                  "name": "testInsertAndInvalidIndices()",
+                  "nodeType": "Test Case",
+                  "nodeIdentifier": "SelectionTests/testInsertAndInvalidIndices()",
+                  "duration": "0.01s",
+                  "result": "Failed",
+                  "children": [
+                    {
+                      "name": "SelectionTests.swift:1: XCTAssertEqual failed",
+                      "nodeType": "Failure Message",
+                      "result": "Failed"
+                    }
+                  ]
+                },
+                {
+                  "name": "testReorder()",
+                  "nodeType": "Test Case",
+                  "nodeIdentifier": "SelectionTests/testReorder()",
+                  "duration": "0.01s",
+                  "result": "Failed",
+                  "children": [
+                    {
+                      "name": "SelectionTests.swift:1: XCTAssertEqual failed",
+                      "nodeType": "Failure Message",
+                      "result": "Failed"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
