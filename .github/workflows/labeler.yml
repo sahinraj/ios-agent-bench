@@ -16,7 +16,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
-      RUN_ID: ${{ github.event.workflow_run.id }}
+      HEAD_REPO_ID: ${{ github.event.workflow_run.head_repository.id }}
+      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
     steps:
       - name: Apply area labels from changed paths
         run: |
@@ -28,11 +29,12 @@ jobs:
           import sys
 
           repo = os.environ["REPO"]
-          run_id = os.environ["RUN_ID"]
+          head_repo_id = os.environ["HEAD_REPO_ID"]
+          head_branch = os.environ["HEAD_BRANCH"]
           if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
               sys.exit(f"Unexpected repository name: {repo!r}")
-          if not re.fullmatch(r"[0-9]+", run_id):
-              sys.exit(f"Unexpected workflow run ID: {run_id!r}")
+          if not head_repo_id.isdecimal() or not head_branch:
+              sys.exit("Missing workflow head repository or branch")
 
           def gh_json(endpoint):
               out = subprocess.check_output(["gh", "api", "--paginate", "--slurp", endpoint])
@@ -83,18 +85,12 @@ jobs:
               )
               print("Added labels:", missing)
 
-          run = json.loads(subprocess.check_output(
-              ["gh", "api", f"repos/{repo}/actions/runs/{run_id}"]
-          ))
-          head = run.get("head_repository")
-          if run["event"] != "pull_request" or not head:
-              sys.exit("Expected a pull request run associated with a head repository")
           # GitHub can omit workflow_run.pull_requests for a fork. Match its
           # immutable repository ID and exact head branch against open PRs.
           for pr in gh_json(f"repos/{repo}/pulls?state=open&per_page=100"):
               candidate = pr["head"]
-              if ((candidate.get("repo") or {}).get("id") == head["id"]
-                      and candidate["ref"] == run["head_branch"]):
+              if ((candidate.get("repo") or {}).get("id") == int(head_repo_id)
+                      and candidate["ref"] == head_branch):
                   label_pr(pr["number"])
 
           EOF
