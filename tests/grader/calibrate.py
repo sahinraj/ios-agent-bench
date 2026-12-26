@@ -78,8 +78,8 @@ def run(name, source, scratch, environment, simulator):
     except subprocess.TimeoutExpired:
         status, code = "timed-out", None
     (evidence / "run.json").write_text(json.dumps({
-        "schemaVersion": 1, "taskID": "list-identity", "taskRevision": 1,
-        "environmentID": environment, "status": status, "exitCode": code}))
+        "schemaVersion": 1, "taskId": "list-identity", "taskRevision": 1,
+        "environmentId": environment, "status": status, "exitCode": code}))
     return evidence
 
 

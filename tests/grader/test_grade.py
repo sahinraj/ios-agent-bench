@@ -173,7 +173,7 @@ class ExecutionEvidence(GraderCase):
 
     def test_unprintable_id_is_not_echoed(self):
         self.edit_cases(lambda cases: cases[2].update(nodeIdentifier="/Users/someone/\n::error::"))
-        self.assertNotIn("someone", json.dumps(self.assertInvalid("malformed identifier")))
+        self.assertNotIn("someone", json.dumps(self.assertInvalid("no valid test ID")))
 
 
 class ContradictoryEvidence(GraderCase):
@@ -192,6 +192,11 @@ class ContradictoryEvidence(GraderCase):
 
     def test_results_after_a_failed_build(self):
         self.set_run(self.candidate, status="build-failed", exitCode=None)
+        self.assertInvalid("results exist")
+
+    def test_dangling_results_link_after_a_failed_build(self):
+        self.stop(self.candidate, "build-failed")
+        (self.candidate / "results.json").symlink_to(self.scratch / "missing")
         self.assertInvalid("results exist")
 
 
@@ -222,10 +227,19 @@ class UnreadableEvidence(GraderCase):
         path.symlink_to(FIXTURES / "reference/results.json")
         self.assertInvalid("results.json is not a regular file")
 
+    def test_non_standard_numbers(self):
+        for name in ("results.json", "run.json"):
+            for number in ("NaN", "Infinity", "-Infinity"):
+                with self.subTest(name=name, number=number):
+                    shutil.copy(FIXTURES / "reference" / name, self.candidate)
+                    path = self.candidate / name
+                    path.write_text(path.read_text().replace("{", '{"extra": %s,' % number, 1))
+                    self.assertInvalid(f"candidate: {name} is not valid JSON")
+
     def test_malformed_run_record(self):
         for field, value in (("schemaVersion", 2), ("schemaVersion", True), ("status", "passed"),
                              ("status", []), ("exitCode", None), ("exitCode", False),
-                             ("environmentID", ""), ("note", "extra")):
+                             ("environmentId", ""), ("note", "extra")):
             with self.subTest(field=field, value=value):
                 shutil.copy(FIXTURES / "reference/run.json", self.candidate)
                 self.set_run(self.candidate, **{field: value})
@@ -236,7 +250,7 @@ class UnreadableEvidence(GraderCase):
         self.assertInvalid("candidate: run.json status")
 
     def test_run_for_another_task(self):
-        for field, value in (("taskID", "other"), ("taskRevision", 2), ("taskRevision", True)):
+        for field, value in (("taskId", "other"), ("taskRevision", 2), ("taskRevision", True)):
             for folder in (self.candidate, self.control):
                 with self.subTest(field=field, folder=folder.name):
                     self.set_run(folder, **{field: value})
@@ -274,7 +288,7 @@ class ControlRun(GraderCase):
         self.assertInvalid("control: no tests ran")
 
     def test_control_from_another_environment(self):
-        self.set_run(self.control, environmentID="other")
+        self.set_run(self.control, environmentId="other")
         self.assertInvalid("different environments")
 
 
