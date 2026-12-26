@@ -23,7 +23,13 @@
   "requiredTests": [
     "SearchModelTests/testSearchesInOrder",
     "SearchModelTests/testFailureThenRecovery",
+    "SearchModelTests/testStateChangesAtOnce",
+    "SearchModelTests/testNewestRequestFailsWithCancellationError",
+    "SearchModelTests/testSameQueryIsANewSearch",
+    "SearchModelTests/testSpacesAreAQuery",
+    "SearchModelTests/testTaskWaitsForItsRequest",
     "SearchModelTests/testLateResponse",
+    "SearchModelTests/testLateResponseAfterNewerFailure",
     "SearchModelTests/testEarlyResponseWhileNewerIsPending",
     "SearchModelTests/testReturningToAnEarlierQuery",
     "SearchModelTests/testClearingTheQuery",
