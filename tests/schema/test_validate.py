@@ -287,11 +287,26 @@ class ManifestShape(ManifestCase):
             with self.subTest(paths=paths):
                 self.assertEqual(validate.check_all(paths), [])
 
-    def test_versions_must_be_consistent(self):
-        self.reject("minimumOS", "26.1", "newer than minimumSDK")
-        self.reject("minimumSDK", "99.0", "newer than simulatorRuntime")
+    def test_sdk_or_runtime_below_the_deployment_target(self):
         self.reject("minimumSDK", "16.4", "newer than minimumSDK", field="minimumOS")
+        self.reject("simulatorRuntime", "16.4", "newer than simulatorRuntime", field="minimumOS")
+        self.manifest.update(minimumSDK="26.0", simulatorRuntime="26.0")
+        self.reject("minimumOS", "26.1", "newer than minimumSDK")
+        self.reject("minimumOS", "26.1", "newer than simulatorRuntime")
         self.reject("minimumOS", "seventeen", "must match")
+
+    def test_newer_sdk_with_an_older_compatible_runtime(self):
+        self.manifest.update(minimumOS="17.0", minimumSDK="26.6", simulatorRuntime="26.2")
+        self.save()
+        self.assertEqual(validate.check(self.path), [])
+        self.manifest.update(simulatorRuntime="17.0")
+        self.save()
+        self.assertEqual(validate.check(self.path), [])
+
+    def test_versions_compare_as_numbers(self):
+        self.manifest.update(minimumOS="26.9", minimumSDK="26.10", simulatorRuntime="26.10")
+        self.save()
+        self.assertEqual(validate.check(self.path), [])
 
     def test_dependencies_are_not_supported_yet(self):
         self.reject("dependencies", ["https://example.com/package"], "at most 0")

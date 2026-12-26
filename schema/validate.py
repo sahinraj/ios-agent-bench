@@ -163,11 +163,12 @@ def content_errors(task, manifest, usable):
 
     if ok("id") and manifest["id"] != task.name:
         yield "id", f"must match its directory, {task.name!r}"
-    for older, newer in (("minimumOS", "minimumSDK"), ("minimumSDK", "simulatorRuntime")):
-        if ok(older, newer):
-            first, second = (tuple(map(int, manifest[n].split("."))) for n in (older, newer))
-            if first > second:
-                yield older, f"is newer than {newer}"
+    # The SDK and runtime are not compared: a newer SDK can build for an older runtime.
+    for name in ("minimumSDK", "simulatorRuntime"):
+        if ok("minimumOS", name):
+            oldest, other = (tuple(map(int, manifest[n].split("."))) for n in ("minimumOS", name))
+            if oldest > other:
+                yield "minimumOS", f"is newer than {name}"
 
     for exported in ("prompt", "starter"):
         if ok(exported) and overlaps(manifest[exported], "task.json"):

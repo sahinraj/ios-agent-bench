@@ -29,7 +29,9 @@ relative to the task directory.
   reference differ only by case.
 - `id` matches the task directory, and no two manifests in one run share an `id`.
   Naming the same file twice is allowed.
-- Versions are in order: `minimumOS`, then `minimumSDK`, then `simulatorRuntime`. Equal is fine.
+- `minimumOS` is not newer than `minimumSDK` or `simulatorRuntime`. Those two are not compared,
+  because a newer SDK can build for an older runtime. The evaluator must check the installed
+  SDK and runtime against the manifest, since this validator never looks at them.
 - Each `editable` file exists in the starter.
 - Each required test is declared inside its named suite in the grader's Swift source.
   This is a text check. Nested block comments, raw strings and functions nested inside
