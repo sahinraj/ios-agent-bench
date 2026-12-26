@@ -4,6 +4,6 @@
   "requiredTests": [
     "SelectionTests/testReorder",
     "SelectionTests/testDeletionAndReinsertion",
-    "SelectionTests/testInsertAndInvalidIndices"
+    "SelectionTests/testInvented"
   ]
 }
