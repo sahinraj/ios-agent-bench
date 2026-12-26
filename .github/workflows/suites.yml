@@ -8,8 +8,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: suites-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # This test record keeps an earlier commit's Mac jobs running after a new push.
+  group: suites-${{ github.sha }}
 defaults:
   run:
     shell: bash
@@ -41,27 +41,26 @@ jobs:
         run: |
           tasks=(tasks/*/)
           python3 schema/validate.py "${tasks[@]/%/task.json}"
-  grader-calibration:
-    name: Grader calibration on a simulator
+  runner-macos:
+    name: Runner with the real Xcode tools
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: python3 tests/grader/calibrate.py
-  search-macos:
-    name: Search cancellation x10 (${{ matrix.version }})
-    runs-on: macos-26
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        version:
-          # The other five versions already passed ten runs each at 9708235.
-          - reference
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: python3 tasks/search-cancellation/check.py --repeat 10 ${{ matrix.version }}
+      - name: Runner suite
+        run: python3 -m unittest discover -s tests/runner
+      # 0 means the trial ran, 3 means the image lacks what the task needs. Both are useful here.
+      - name: One trial
+        if: ${{ !cancelled() }}
+        run: |
+          status=0
+          python3 runner/trial.py tasks/list-identity/task.json --config tests/runner/config.json \
+            --out "$RUNNER_TEMP/runs" --trial-id mac -- \
+            python3 -c 'open("starter/Selection.swift", "a").write("// edited\n")' || status=$?
+          echo "exit $status"
+          cat "$RUNNER_TEMP/runs/mac/trial.json" "$RUNNER_TEMP/runs/mac/events.jsonl"
+          [[ $status == 0 || $status == 3 ]]
+          # A null environment means the runner could not read the toolchain.
+          grep -q '"environment": {' "$RUNNER_TEMP/runs/mac/trial.json"
