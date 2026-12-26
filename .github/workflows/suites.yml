@@ -1,0 +1,75 @@
+name: Suites
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: suites-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+# Later steps run even when an earlier one fails, so one run shows every broken suite.
+jobs:
+  offline:
+    name: Offline suites (${{ matrix.system }})
+    runs-on: ${{ matrix.system == 'Linux' && 'ubuntu-latest' || github.event_name == 'pull_request' && 'macos-15' || 'macos-26' }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # Maintainers use Macs, whose file system ignores case by default.
+        system: [Linux, macOS]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run every suite in tests
+        run: |
+          failed=()
+          for suite in tests/*/; do
+            echo "== $suite"
+            python3 -m unittest discover -s "$suite" || failed+=("$suite")
+          done
+          echo "Failed: ${failed[*]:-none}"
+          [[ ${#failed[@]} == 0 ]]
+      - name: Validate every task, including any that has no manifest
+        if: ${{ !cancelled() }}
+        run: |
+          tasks=(tasks/*/)
+          python3 schema/validate.py "${tasks[@]/%/task.json}"
+  xcode:
+    name: Xcode suites
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-15' || 'macos-26' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select the PR toolchain
+        if: github.event_name == 'pull_request'
+        run: echo "DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Grader calibration on a simulator
+        run: python3 tests/grader/calibrate.py
+      - name: Search cancellation on macOS, every version
+        if: ${{ !cancelled() }}
+        run: python3 tasks/search-cancellation/check.py
+      - name: Search cancellation on a simulator
+        if: ${{ !cancelled() }}
+        run: python3 tasks/search-cancellation/check.py --simulator starter reference
+  result:
+    name: All suites
+    needs: [offline, xcode]
+    # Without this, a failed suite would skip the job, and GitHub counts a skipped check as passed.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every suite succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: jq -e 'map_values(.result) | ., all(.[]; . == "success")' <<< "$NEEDS"
