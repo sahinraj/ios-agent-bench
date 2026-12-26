@@ -25,7 +25,8 @@ relative to the task directory.
 [task.schema.json](task.schema.json) defines fields, types and limits. The validator also checks that:
 
 - No path is absolute, hidden, passes through a symlink or uses dot segments.
-- Task files are regular and not executable, and no two names differ only by case.
+- Task files are regular and not executable. No two names inside the starter, grader or
+  reference differ only by case.
 - `id` matches the task directory, and no two manifests in one run share an `id`.
   Naming the same file twice is allowed.
 - Versions are in order: `minimumOS`, then `minimumSDK`, then `simulatorRuntime`. Equal is fine.
