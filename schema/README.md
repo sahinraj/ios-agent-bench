@@ -26,11 +26,13 @@ relative to the task directory.
 
 - No path is absolute, hidden, passes through a symlink or uses dot segments.
 - Task files are regular and not executable, and no two names differ only by case.
-- `id` matches the task directory, and one run never sees the same `id` twice.
-- `minimumOS` is not newer than `simulatorRuntime`.
+- `id` matches the task directory, and no two manifests in one run share an `id`.
+  Naming the same file twice is allowed.
+- Versions are in order: `minimumOS`, then `minimumSDK`, then `simulatorRuntime`. Equal is fine.
 - Each `editable` file exists in the starter.
 - Each required test is declared inside its named suite in the grader's Swift source.
-  This is a text check. It does not prove that the test ran.
+  This is a text check. Nested block comments, raw strings and functions nested inside
+  methods can fool it. It does not prove that the test ran.
 
 Version 1 accepts only iOS tasks with public exposure, the MIT license and no
 dependencies. A change to any of these needs a new `schemaVersion` or a schema review.
