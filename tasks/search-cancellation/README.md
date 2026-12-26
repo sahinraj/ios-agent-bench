@@ -12,6 +12,6 @@ new search, and only the newest call may change what the user sees.
   ignore cancellation and answer late, or fail with any error.
 - Searching the same text again is a new search.
 - Cancelling the returned task cancels its request. What `state` shows after that is up
-  to you. Otherwise, when the task of the newest call finishes, `state` holds its outcome.
+  to you.
 
 Keep the existing API and edit only SearchModel.swift.
