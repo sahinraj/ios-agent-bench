@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "iOS Agent Bench task manifest, version 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion", "id", "revision", "title", "platform", "minimumOS", "minimumSDK",
+    "simulatorRuntime", "difficulty", "prompt", "starter", "starterDigest", "editable",
+    "dependencies", "fixtureSeed", "limits", "grader", "reference", "requiredTests",
+    "license", "provenance"
+  ],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "id": {"type": "string", "maxLength": 64, "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
+    "revision": {"type": "integer", "minimum": 1},
+    "title": {"$ref": "#/$defs/text"},
+    "platform": {"const": "iOS"},
+    "minimumOS": {"$ref": "#/$defs/version"},
+    "minimumSDK": {"$ref": "#/$defs/version"},
+    "simulatorRuntime": {"$ref": "#/$defs/version"},
+    "difficulty": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level", "rationale"],
+      "properties": {
+        "level": {"enum": ["easy", "medium", "hard"]},
+        "rationale": {"$ref": "#/$defs/text"}
+      }
+    },
+    "prompt": {"$ref": "#/$defs/path"},
+    "starter": {"$ref": "#/$defs/path"},
+    "starterDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "editable": {
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": {"$ref": "#/$defs/path"}
+    },
+    "dependencies": {"type": "array", "maxItems": 0},
+    "fixtureSeed": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["wallSeconds", "tokens"],
+      "properties": {
+        "wallSeconds": {"type": "integer", "minimum": 60, "maximum": 900},
+        "tokens": {"type": "integer", "minimum": 1000, "maximum": 1000000}
+      }
+    },
+    "grader": {"$ref": "#/$defs/path"},
+    "reference": {"$ref": "#/$defs/path"},
+    "requiredTests": {
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "maxLength": 255,
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*/[A-Za-z_][A-Za-z0-9_]*$",
+        "description": "Suite/testName without parentheses"
+      }
+    },
+    "license": {"enum": ["MIT"]},
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["origin", "exposure"],
+      "properties": {
+        "origin": {"$ref": "#/$defs/text"},
+        "exposure": {"const": "public"}
+      }
+    }
+  },
+  "$defs": {
+    "text": {"type": "string", "maxLength": 500, "pattern": "^\\S(.*\\S)?$"},
+    "version": {"type": "string", "maxLength": 12, "pattern": "^[1-9][0-9]*\\.[0-9]+$"},
+    "path": {
+      "type": "string",
+      "maxLength": 255,
+      "pattern": "^[A-Za-z0-9_]([A-Za-z0-9_+@. -]*[A-Za-z0-9_+@-])?(/[A-Za-z0-9_]([A-Za-z0-9_+@. -]*[A-Za-z0-9_+@-])?)*$",
+      "description": "a relative path with forward slashes and no hidden or dot segments"
+    }
+  }
+}

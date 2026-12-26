@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "rejected",
+  "revision": 3,
+  "title": "Rejected example: exported grader, zero tokens, no tests",
+  "platform": "iOS",
+  "minimumOS": "26.0",
+  "minimumSDK": "26.2",
+  "simulatorRuntime": "26.2",
+  "difficulty": {
+    "level": "easy",
+    "rationale": "Synthetic fixture for the validator."
+  },
+  "prompt": "PROMPT.md",
+  "starter": "grader",
+  "starterDigest": "sha256:c0fbeea90c09ea766a85909fe65c1f24b0ff8ce22dea93dbcece8b25b8eabf89",
+  "editable": [
+    "Sources/Counter/Counter.swift",
+    "Sources/Counter/Counter+Label.swift"
+  ],
+  "dependencies": [],
+  "fixtureSeed": 42,
+  "limits": {
+    "wallSeconds": 60,
+    "tokens": 0
+  },
+  "grader": "grader",
+  "reference": "reference",
+  "requiredTests": [],
+  "license": "MIT",
+  "provenance": {
+    "origin": "Written as a validator fixture.",
+    "exposure": "public"
+  }
+}
