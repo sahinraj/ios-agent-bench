@@ -7,7 +7,8 @@ grader and solution can all have been seen before. Do not export this file to a 
   pass. The prompt makes no promise about when the request is sent.
 - **Early completion is only partly graded.** A returned task that does not own its
   request fails. One that owns it but finishes first can pass. Tests for late results wait
-  for the replaced call's task, so such a task could also hide a late overwrite.
+  for the replaced call's task, so such a task could also hide a late overwrite. A change
+  to `state` after the newest call's task finishes can be missed too.
 - **Only the model is tested,** not a search field or any other UI.
 - **`check.py` checks these fixtures only.** Score submissions with a grader that reads
   the xcresult bundle, compares it with a reference run and isolates the candidate.

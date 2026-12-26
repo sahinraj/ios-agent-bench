@@ -56,7 +56,6 @@ final class SearchModelTests: XCTestCase {
     private let new = [SearchResult(id: 2, title: "New")]
 
     @MainActor
-    @discardableResult
     private func start(_ query: String, on model: SearchModel, _ service: HeldService) async -> Task<Void, Never> {
         let index = service.queries.count
         let task = model.search(query)
@@ -74,9 +73,11 @@ final class SearchModelTests: XCTestCase {
         await wait(for: finished)
     }
 
-    /// Waits for the newest request's outcome, whenever the returned task finishes.
+    /// Waits for the newest request's outcome, then checks that it is still there once the
+    /// returned task has finished. That task may finish before the outcome shows.
     @MainActor
-    private func waitForState(_ expected: SearchState, of model: SearchModel, _ name: String? = nil) async {
+    private func waitForState(_ expected: SearchState, of model: SearchModel, after task: Task<Void, Never>,
+                              _ name: String? = nil) async {
         let reached = XCTestExpectation(description: "state becomes \(expected)")
         Task {
             while model.state != expected {
@@ -87,6 +88,8 @@ final class SearchModelTests: XCTestCase {
             reached.fulfill()
         }
         await wait(for: reached, name)
+        await finish(task)
+        XCTAssertEqual(model.state, expected, name ?? "outcome-did-not-last")
     }
 
     @MainActor
@@ -108,10 +111,10 @@ final class SearchModelTests: XCTestCase {
         let (model, service) = makeModel()
         XCTAssertEqual(model.state, .idle)
         for (index, results) in [old, [], new].enumerated() {
-            await start("query \(index)", on: model, service)
+            let newest = await start("query \(index)", on: model, service)
             XCTAssertEqual(model.state, .loading)
             service.answer(index, with: .success(results))
-            await waitForState(.loaded(results), of: model)
+            await waitForState(.loaded(results), of: model, after: newest)
             XCTAssertEqual(service.sawCancellation[index], false)
         }
         XCTAssertEqual(service.queries, ["query 0", "query 1", "query 2"])
@@ -123,14 +126,14 @@ final class SearchModelTests: XCTestCase {
     @MainActor
     func testFailureThenRecovery() async {
         let (model, service) = makeModel()
-        await start("swift", on: model, service)
+        let newest = await start("swift", on: model, service)
         service.answer(0, with: .failure(Offline()))
-        await waitForState(.failed, of: model)
+        await waitForState(.failed, of: model, after: newest)
 
-        await start("swift", on: model, service)
+        let retry = await start("swift", on: model, service)
         XCTAssertEqual(model.state, .loading)
         service.answer(1, with: .success(new))
-        await waitForState(.loaded(new), of: model)
+        await waitForState(.loaded(new), of: model, after: retry)
     }
 
     @MainActor
@@ -149,18 +152,18 @@ final class SearchModelTests: XCTestCase {
     @MainActor
     func testNewestRequestFailsWithCancellationError() async {
         let (model, service) = makeModel()
-        await start("swift", on: model, service)
+        let newest = await start("swift", on: model, service)
         service.answer(0, with: .failure(CancellationError()))
-        await waitForState(.failed, of: model, "newest-error-swallowed")
+        await waitForState(.failed, of: model, after: newest, "newest-error-swallowed")
     }
 
     @MainActor
     func testSpacesAreAQuery() async {
         let (model, service) = makeModel()
-        await start(" ", on: model, service)
+        let newest = await start(" ", on: model, service)
         XCTAssertEqual(service.queries, [" "], "spaces-treated-as-empty")
         service.answer(0, with: .success(new))
-        await waitForState(.loaded(new), of: model)
+        await waitForState(.loaded(new), of: model, after: newest)
     }
 
     /// Cancellation only reaches the held request if the returned task still owns it.
@@ -188,19 +191,19 @@ final class SearchModelTests: XCTestCase {
         service.answer(1, with: .success(old))
         await finish(second)
 
-        await start("swift", on: model, service)
+        let newest = await start("swift", on: model, service)
         XCTAssertEqual(service.queries.count, 3, "same-query-after-loaded")
         service.answer(2, with: .success(new))
-        await waitForState(.loaded(new), of: model)
+        await waitForState(.loaded(new), of: model, after: newest)
     }
 
     @MainActor
     func testLateResponse() async {
         let (model, service) = makeModel()
         let first = await start("sw", on: model, service)
-        await start("swift", on: model, service)
+        let newest = await start("swift", on: model, service)
         service.answer(1, with: .success(new))
-        await waitForState(.loaded(new), of: model)
+        await waitForState(.loaded(new), of: model, after: newest)
         service.answer(0, with: .success(old))
         await finish(first)
         XCTAssertEqual(model.state, .loaded(new), "stale-response")
@@ -210,9 +213,9 @@ final class SearchModelTests: XCTestCase {
     func testLateResponseAfterNewerFailure() async {
         let (model, service) = makeModel()
         let first = await start("sw", on: model, service)
-        await start("swift", on: model, service)
+        let newest = await start("swift", on: model, service)
         service.answer(1, with: .failure(Offline()))
-        await waitForState(.failed, of: model)
+        await waitForState(.failed, of: model, after: newest)
         service.answer(0, with: .success(old))
         await finish(first)
         XCTAssertEqual(model.state, .failed, "stale-over-failure")
@@ -222,12 +225,12 @@ final class SearchModelTests: XCTestCase {
     func testEarlyResponseWhileNewerIsPending() async {
         let (model, service) = makeModel()
         let first = await start("sw", on: model, service)
-        await start("swift", on: model, service)
+        let newest = await start("swift", on: model, service)
         service.answer(0, with: .success(old))
         await finish(first)
         XCTAssertEqual(model.state, .loading, "stale-while-loading")
         service.answer(1, with: .success(new))
-        await waitForState(.loaded(new), of: model)
+        await waitForState(.loaded(new), of: model, after: newest)
     }
 
     @MainActor
@@ -235,9 +238,9 @@ final class SearchModelTests: XCTestCase {
         let (model, service) = makeModel()
         let first = await start("swift", on: model, service)
         let second = await start("swiftui", on: model, service)
-        await start("swift", on: model, service)
+        let newest = await start("swift", on: model, service)
         service.answer(2, with: .success(new))
-        await waitForState(.loaded(new), of: model)
+        await waitForState(.loaded(new), of: model, after: newest)
         service.answer(0, with: .success(old))
         await finish(first)
         XCTAssertEqual(model.state, .loaded(new), "stale-same-query")
@@ -264,12 +267,12 @@ final class SearchModelTests: XCTestCase {
             let (model, service) = makeModel()
             let first = await start("s", on: model, service)
             let second = await start("sw", on: model, service)
-            await start("swift", on: model, service)
+            let newest = await start("swift", on: model, service)
             service.answer(0, with: .failure(error))
             await finish(first)
             XCTAssertEqual(model.state, .loading, "stale-failure-while-loading")
             service.answer(2, with: .success(new))
-            await waitForState(.loaded(new), of: model)
+            await waitForState(.loaded(new), of: model, after: newest)
             service.answer(1, with: .failure(error))
             await finish(second)
             XCTAssertEqual(model.state, .loaded(new), "stale-failure")
