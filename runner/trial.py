@@ -138,8 +138,10 @@ def export(task, manifest, workspace):
             raise ExportError(f"starter: {name!r} {problem}")
         contents[name] = data
     # samefile also catches a different spelling on a case-insensitive disk.
-    for field in ("grader", "reference"):
-        private = locate(field)
+    private_paths = {"grader": locate("grader"), "reference": locate("reference")}
+    if (task / "task.json").exists():
+        private_paths["task.json"] = task / "task.json"
+    for field, private in private_paths.items():
         for source in (prompt, *(starter / name for name in contents)):
             if any(parent.samefile(private) for parent in (source, *source.parents)):
                 raise ExportError(f"{field}: {source.name!r} would be exported")
@@ -224,6 +226,8 @@ class Usage:
                 raise ValueError("tokens must be a cumulative count")
             if cost is not None:
                 self.check_cost(cost)
+            elif self.cost:
+                raise ValueError("cost cannot become unknown again")
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
             self.error = f"unusable usage report: {type(error).__name__}: {error}"[:300]
             return

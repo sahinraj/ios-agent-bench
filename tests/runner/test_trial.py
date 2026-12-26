@@ -154,6 +154,11 @@ class Export(TrialCase):
         self.out = self.scratch / "again"
         self.assertNotLaunched("reference")
 
+    def test_manifest_blocks_the_export(self):
+        (self.task / "task.json").write_text(json.dumps(self.manifest))
+        self.manifest["prompt"] = "task.json"
+        self.assertNotLaunched("task.json")
+
     def test_agent_that_cannot_start(self):
         record = trial.run_trial(self.task, self.manifest, self.config,
                                  [str(self.scratch / "absent")], self.out, trial_id="t1")
@@ -211,6 +216,18 @@ class Usage(TrialCase):
         self.assertEqual(record["tokens"], 1200)
         self.assertEqual(record["cost"], {"amount": "0.0125", "currency": "USD"})
 
+    def test_cost_survives_a_report_without_one(self):
+        code = "report(1, cost={'amount': '0.05', 'currency': 'USD'}); report(2)"
+        record = self.run_agent("python", code)
+        self.assertEnded(record, "collected", "completed")
+        self.assertEqual(record["cost"], {"amount": "0.05", "currency": "USD"})
+
+    def test_cost_can_become_known_later(self):
+        code = "report(1, cost=None); report(2, cost={'amount': '0.05', 'currency': 'USD'})"
+        record = self.run_agent("python", code)
+        self.assertEnded(record, "collected", "completed")
+        self.assertEqual(record["cost"], {"amount": "0.05", "currency": "USD"})
+
     def test_unusable_reports_fail_the_trial(self):
         cost = 'usage: {"tokens": 1, "cost": {"amount": %s, "currency": %s}}\n'
         for index, text in enumerate((
@@ -220,6 +237,7 @@ class Usage(TrialCase):
             cost % ("0.5", '"USD"'), cost % ('"-1"', '"USD"'), cost % ('"1"', '"usd"'),
             cost % ('"2"', '"USD"') + cost % ('"1"', '"USD"'),
             cost % ('"1"', '"USD"') + cost % ('"1"', '"EUR"'),
+            cost % ('"1"', '"USD"') + 'usage: {"tokens": 2, "cost": null}\n',
             "usage: " + "[" * 100000 + "\n",
         )):
             with self.subTest(text[:80]):
