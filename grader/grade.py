@@ -8,13 +8,14 @@ solution graded in the same environment. grader/README.md explains the outcomes.
 """
 import argparse
 import json
+import os
 import pathlib
 import re
 import sys
 
 TEST_ID = re.compile(r"[A-Za-z_][A-Za-z0-9_]*/[A-Za-z_][A-Za-z0-9_]*")
 STATUSES = ("tests-finished", "build-failed", "timed-out", "infrastructure-error")
-RUN_FIELDS = {"schemaVersion", "taskID", "taskRevision", "environmentID", "status", "exitCode"}
+RUN_FIELDS = {"schemaVersion", "taskId", "taskRevision", "environmentId", "status", "exitCode"}
 # How a run that produced a definite, unsuccessful result counts against a candidate.
 FAILURES = {"build-failed": "build-failure", "timed-out": "timeout"}
 
@@ -29,11 +30,16 @@ def unique_fields(pairs):
     return dict(pairs)
 
 
+def refuse_constant(name):
+    raise ValueError(f"{name} is not valid JSON")
+
+
 def read_json(path):
     if path.is_symlink() or (path.exists() and not path.is_file()):
         raise Unusable(f"{path.name} is not a regular file")
     try:
-        return json.loads(path.read_text("utf-8"), object_pairs_hook=unique_fields)
+        return json.loads(path.read_text("utf-8"), object_pairs_hook=unique_fields,
+                          parse_constant=refuse_constant)
     except FileNotFoundError:
         raise Unusable(f"{path.name} is missing") from None
     except (OSError, ValueError, RecursionError):
@@ -64,12 +70,12 @@ def read_run(folder, task):
         raise Unusable(f"run.json must have exactly these fields: {', '.join(sorted(RUN_FIELDS))}")
     if not is_integer(run["schemaVersion"]) or run["schemaVersion"] != 1:
         raise Unusable("run.json schemaVersion must be 1")
-    if run["taskID"] != task["id"]:
-        raise Unusable("run.json taskID does not match the task")
+    if run["taskId"] != task["id"]:
+        raise Unusable("run.json taskId does not match the task")
     if not is_integer(run["taskRevision"]) or run["taskRevision"] != task["revision"]:
         raise Unusable("run.json taskRevision does not match the task")
-    if not isinstance(run["environmentID"], str) or not run["environmentID"].strip():
-        raise Unusable("run.json environmentID must be a non-empty string")
+    if not isinstance(run["environmentId"], str) or not run["environmentId"].strip():
+        raise Unusable("run.json environmentId must be a non-empty string")
     if run["status"] not in STATUSES:
         raise Unusable(f"run.json status must be one of: {', '.join(STATUSES)}")
     finished = run["status"] == "tests-finished"
@@ -129,7 +135,7 @@ def judge_tests(folder, run, required):
     problems, seen = [], set()
     for name, state in sorted(cases):
         if not TEST_ID.fullmatch(name):
-            problems.append("a test has a malformed identifier")
+            problems.append("an entry has no valid test ID, which an early exit can cause")
         elif name not in states:
             problems.append(f"unexpected test {name}")
         elif name in seen:
@@ -160,7 +166,8 @@ def judge_run(folder, run, required):
         return judge_tests(folder, run, required)
     states = dict.fromkeys(required, "missing")
     # A timeout can leave a partial report behind. The other two stop before any test starts.
-    if run["status"] != "timed-out" and (folder / "results.json").exists():
+    # lexists also sees a link whose target is missing.
+    if run["status"] != "timed-out" and os.path.lexists(folder / "results.json"):
         return "invalid", [f"results exist although the status is {run['status']}"], states
     return FAILURES.get(run["status"], run["status"]), [f"run status is {run['status']}"], states
 
@@ -180,7 +187,7 @@ def grade(task_path, candidate_path, control_path):
     outcome, reasons, states = judged["candidate"]
     control, control_reasons, _ = judged["control"]
     reasons = [f"candidate: {r}" for r in reasons] + [f"control: {r}" for r in control_reasons]
-    if len(runs) == 2 and runs["candidate"]["environmentID"] != runs["control"]["environmentID"]:
+    if len(runs) == 2 and runs["candidate"]["environmentId"] != runs["control"]["environmentId"]:
         outcome = "invalid"
         reasons.append("candidate and control ran in different environments")
     elif control == "invalid":
@@ -194,9 +201,9 @@ def grade(task_path, candidate_path, control_path):
     eligible = {"invalid": None, "infrastructure-failure": False}.get(outcome, True)
     return {
         "schemaVersion": 1,
-        "taskID": task["id"],
+        "taskId": task["id"],
         "taskRevision": task["revision"],
-        "environmentID": runs["candidate"]["environmentID"] if "candidate" in runs else None,
+        "environmentId": runs["candidate"]["environmentId"] if "candidate" in runs else None,
         "outcome": outcome,
         "eligible": eligible,
         "reasons": reasons,
