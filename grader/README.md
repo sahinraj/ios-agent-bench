@@ -34,6 +34,8 @@ Each run directory holds what the evaluator recorded for one build:
 The control run is the reference solution, built and tested in the same environment as the
 candidate. It shows whether a failure belongs to the candidate or to the machine.
 
+[The fixtures](../tests/grader/fixtures/README.md) show each kind of evidence and its verdict.
+
 ## Outcomes
 
 | Outcome | Eligible | When |
@@ -67,7 +69,8 @@ assertion, and the command itself exits 0.
 ## Calibration
 
 On a Mac with Xcode and an iPhone simulator of the version the task names, this grades real results for the reference, the
-starter, a candidate that does not compile and one that exits early:
+starter, a candidate that does not compile and one that exits early. With a second iOS
+runtime installed, it also checks that a trial on the wrong simulator is excluded:
 
 ```sh
 python3 tests/grader/calibrate.py

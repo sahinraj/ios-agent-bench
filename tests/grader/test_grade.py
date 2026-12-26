@@ -418,6 +418,33 @@ class Environment(GraderCase):
         self.assertEqual(self.grade()["environment"], run["environment"])
 
 
+class RecordedFixtures(unittest.TestCase):
+    """fixtures/README.md lists these verdicts, so they can be checked by hand."""
+
+    def assertVerdict(self, candidate, control, outcome, eligible, reasons):
+        verdict = grade.grade(TASK / "task.json", FIXTURES / candidate, FIXTURES / control)
+        self.assertEqual(
+            (verdict["outcome"], verdict["eligible"], verdict["reasons"]),
+            (outcome, eligible, reasons))
+
+    def test_valid_trial_passes(self):
+        self.assertVerdict("reference", "reference", "passed", True, [])
+
+    def test_version_1_record_is_invalid(self):
+        self.assertVerdict("version-1", "reference", "invalid", None, [
+            "candidate: run.json schemaVersion 1 has no environment evidence. Record the run "
+            "again as version 2, which requires an environment object"])
+
+    def test_contradictory_simulator_is_invalid(self):
+        self.assertVerdict("contradictory-simulator", "wrong-simulator", "invalid", None, [
+            "candidate: results.json is not from the recorded simulator",
+            "simulator 26.5 is not the task's, 26.2"])
+
+    def test_consistent_wrong_simulator_is_excluded(self):
+        self.assertVerdict("wrong-simulator", "wrong-simulator", "infrastructure-failure", False, [
+            "simulator 26.5 is not the task's, 26.2"])
+
+
 class CommandLine(GraderCase):
     def run_cli(self):
         return subprocess.run(
