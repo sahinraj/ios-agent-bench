@@ -20,3 +20,5 @@ reference tests on macOS and three on the simulator. Omit the flag for the host 
 
 Read [the task](tasks/list-identity/README.md), [security policy](SECURITY.md)
 and [contributor rules](AGENTS.md). Maintained by Sahin Nisar Raj.
+
+See [the benchmark protocol](docs/PROTOCOL.md) for planned tasks, scoring and release criteria.
