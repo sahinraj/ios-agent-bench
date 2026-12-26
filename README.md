@@ -19,6 +19,7 @@ Expect a deliberate failure on the broken starter followed by three passing
 reference tests on macOS and three on the simulator. Omit the flag for the host check.
 
 Read [the task](tasks/list-identity/README.md), [security policy](SECURITY.md)
-and [contributor rules](AGENTS.md). Maintained by Sahin Nisar Raj.
+and [contributor rules](AGENTS.md). Maintained by [Sahin Nisar Raj](https://sahinraj.com).
 
-See [the benchmark protocol](docs/PROTOCOL.md) for planned tasks, scoring and release criteria.
+Visit the [project website](https://sahinraj.github.io/ios-agent-bench/) or see
+[the benchmark protocol](docs/PROTOCOL.md) for planned tasks, scoring and release criteria.
