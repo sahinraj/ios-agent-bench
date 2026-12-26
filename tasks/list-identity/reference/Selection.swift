@@ -5,18 +5,16 @@ struct Row {
 
 struct Selection {
     private var rows: [Row] = []
-    private var position: Int?
-
-    var selectedID: Int? {
-        guard let position, rows.indices.contains(position) else { return nil }
-        return rows[position].id
-    }
+    private(set) var selectedID: Int?
 
     mutating func replace(_ rows: [Row]) {
         self.rows = rows
+        if let selectedID, !rows.contains(where: { $0.id == selectedID }) {
+            self.selectedID = nil
+        }
     }
 
     mutating func select(at index: Int) {
-        position = rows.indices.contains(index) ? index : nil
+        selectedID = rows.indices.contains(index) ? rows[index].id : nil
     }
 }

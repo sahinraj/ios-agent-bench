@@ -1,5 +1,5 @@
 {
-  "brokenOnPurpose": "baseline",
+  "condition": "baseline",
   "agentBuild": "fake-agent-1",
   "model": "none",
   "reasoning": null,

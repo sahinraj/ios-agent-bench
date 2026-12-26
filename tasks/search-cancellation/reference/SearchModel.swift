@@ -19,6 +19,8 @@ final class SearchModel {
 
     private(set) var state = SearchState.idle
     private let service: Service
+    @ObservationIgnored private var current: Task<Void, Never>?
+    @ObservationIgnored private var newest = 0
 
     init(service: @escaping Service) {
         self.service = service
@@ -26,17 +28,26 @@ final class SearchModel {
 
     @discardableResult
     func search(_ query: String) -> Task<Void, Never> {
+        current?.cancel()
+        current = nil
+        newest += 1
         guard !query.isEmpty else {
             state = .idle
             return Task {}
         }
         state = .loading
-        return Task {
+        let number = newest
+        let task = Task {
+            let outcome: SearchState
             do {
-                state = .loaded(try await service(query))
+                outcome = .loaded(try await service(query))
             } catch {
-                state = .failed
+                outcome = .failed
             }
+            guard number == newest else { return }
+            state = outcome
         }
+        current = task
+        return task
     }
 }
