@@ -106,6 +106,74 @@ final class SearchModelTests: XCTestCase {
         XCTAssertEqual(model.state, .loaded(new))
     }
 
+    @MainActor
+    func testStateChangesAtOnce() async {
+        let (model, service) = makeModel()
+        let task = model.search("swift")
+        XCTAssertEqual(model.state, .loading, "loading-not-immediate")
+        await wait(for: service.arrival(of: 0))
+        service.answer(0, with: .success(new))
+        await finish(task)
+        let clearing = model.search("")
+        XCTAssertEqual(model.state, .idle, "idle-not-immediate")
+        await finish(clearing)
+    }
+
+    @MainActor
+    func testNewestRequestFailsWithCancellationError() async {
+        let (model, service) = makeModel()
+        let task = await start("swift", on: model, service)
+        service.answer(0, with: .failure(CancellationError()))
+        await finish(task)
+        XCTAssertEqual(model.state, .failed, "newest-error-swallowed")
+    }
+
+    @MainActor
+    func testSameQueryIsANewSearch() async {
+        let (model, service) = makeModel()
+        let first = await start("swift", on: model, service)
+        let second = await start("swift", on: model, service)
+        XCTAssertEqual(service.queries.count, 2, "same-query-while-loading")
+        service.answer(0, with: .success(old))
+        await finish(first)
+        service.answer(1, with: .success(old))
+        await finish(second)
+
+        let third = await start("swift", on: model, service)
+        XCTAssertEqual(service.queries.count, 3, "same-query-after-loaded")
+        service.answer(2, with: .success(new))
+        await finish(third)
+        XCTAssertEqual(model.state, .loaded(new))
+    }
+
+    @MainActor
+    func testSpacesAreAQuery() async {
+        let (model, service) = makeModel()
+        let task = await start(" ", on: model, service)
+        XCTAssertEqual(service.queries, [" "], "spaces-treated-as-empty")
+        service.answer(0, with: .success(new))
+        await finish(task)
+        XCTAssertEqual(model.state, .loaded(new))
+    }
+
+    /// The yields give a task that finishes too early time to show it. A correct
+    /// task cannot finish here, however slow the machine is.
+    @MainActor
+    func testTaskWaitsForItsRequest() async {
+        let (model, service) = makeModel()
+        let task = await start("swift", on: model, service)
+        var isFinished = false
+        let watcher = Task {
+            await task.value
+            isFinished = true
+        }
+        for _ in 0..<100 { await Task.yield() }
+        XCTAssertFalse(isFinished, "task-finished-early")
+        service.answer(0, with: .success(new))
+        await finish(watcher)
+        XCTAssertEqual(model.state, .loaded(new))
+    }
+
     // MARK: Replaced requests
 
     @MainActor
@@ -119,6 +187,18 @@ final class SearchModelTests: XCTestCase {
         service.answer(0, with: .success(old))
         await finish(first)
         XCTAssertEqual(model.state, .loaded(new), "stale-response")
+    }
+
+    @MainActor
+    func testLateResponseAfterNewerFailure() async {
+        let (model, service) = makeModel()
+        let first = await start("sw", on: model, service)
+        let second = await start("swift", on: model, service)
+        service.answer(1, with: .failure(Offline()))
+        await finish(second)
+        service.answer(0, with: .success(old))
+        await finish(first)
+        XCTAssertEqual(model.state, .failed, "stale-over-failure")
     }
 
     @MainActor

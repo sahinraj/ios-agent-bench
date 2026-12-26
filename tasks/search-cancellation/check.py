@@ -19,8 +19,9 @@ import tempfile
 TASK = pathlib.Path(__file__).resolve().parent
 REQUIRED = json.loads((TASK / "task.json").read_text("utf-8"))["requiredTests"]
 STALE = {
-    "testLateResponse", "testEarlyResponseWhileNewerIsPending",
-    "testReturningToAnEarlierQuery", "testClearingTheQuery", "testLateFailure",
+    "testLateResponse", "testLateResponseAfterNewerFailure",
+    "testEarlyResponseWhileNewerIsPending", "testReturningToAnEarlierQuery",
+    "testClearingTheQuery", "testLateFailure",
 }
 # Each version, the tests it must fail and one named assertion it must trip.
 EXPECTED = {
@@ -28,7 +29,8 @@ EXPECTED = {
     "reference": (set(), None),
     "wrong-fixes/cancel-only": (STALE, "stale-response"),
     "wrong-fixes/match-query": ({"testReturningToAnEarlierQuery"}, "stale-same-query"),
-    "wrong-fixes/check-success-only": ({"testLateFailure"}, "stale-failure"),
+    "wrong-fixes/check-success-only": (
+        {"testLateFailure", "testNewestRequestFailsWithCancellationError"}, "stale-failure"),
     "wrong-fixes/ignore-only": ({"testReplacedRequestIsCancelled"}, "replaced-not-cancelled"),
 }
 PACKAGE = """// swift-tools-version: 6.0
