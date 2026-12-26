@@ -1,0 +1,85 @@
+name: Label pull request
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+permissions: {}
+concurrency:
+  group: labeler-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  label:
+    name: Apply area labels
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Apply area labels from changed paths
+        run: |
+          python3 - <<'EOF'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+
+          repo = os.environ["REPO"]
+          number = os.environ["PR_NUMBER"]
+          if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+              sys.exit(f"Unexpected repository name: {repo!r}")
+          if not re.fullmatch(r"[0-9]+", number):
+              sys.exit(f"Unexpected pull request number: {number!r}")
+
+          def gh_json(endpoint):
+              out = subprocess.check_output(["gh", "api", "--paginate", "--slurp", endpoint])
+              pages = json.loads(out)
+              return [item for page in pages for item in page]
+
+          def labels_for(paths):
+              found = set()
+              for path in paths:
+                  if path.startswith(".github/") or path == "scripts/land":
+                      found.add("ci")
+                  if path.startswith(("schema/", "tests/schema/")):
+                      found.add("schema")
+                  if path.startswith(("grader/", "tests/grader/")):
+                      found.add("grader")
+                  if path.startswith(("runner/", "tests/runner/")):
+                      found.add("runner")
+                  if path.startswith("tasks/"):
+                      found.add("task")
+                  if path.startswith("docs/") or ("/" not in path and path.endswith(".md")):
+                      found.add("documentation")
+              return found
+
+          files = gh_json(f"repos/{repo}/pulls/{number}/files")
+          paths = []
+          for entry in files:
+              paths.append(entry["filename"])
+              if entry.get("previous_filename"):
+                  paths.append(entry["previous_filename"])
+
+          desired = labels_for(paths)
+          if not desired:
+              print("No area labels matched.")
+              raise SystemExit(0)
+
+          existing = {label["name"] for label in gh_json(f"repos/{repo}/issues/{number}/labels")}
+          missing = sorted(desired - existing)
+          if not missing:
+              print("Labels already up to date:", sorted(desired))
+              raise SystemExit(0)
+
+          payload = json.dumps({"labels": missing}).encode("utf-8")
+          subprocess.run(
+              ["gh", "api", "-X", "POST", f"repos/{repo}/issues/{number}/labels", "--input", "-"],
+              input=payload,
+              check=True,
+          )
+          print("Added labels:", missing)
+          EOF
