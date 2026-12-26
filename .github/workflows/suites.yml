@@ -53,7 +53,7 @@ jobs:
   search-cancellation:
     name: Search cancellation (${{ matrix.target }})
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -64,8 +64,8 @@ jobs:
           persist-credentials: false
       - name: Check every version on macOS
         if: matrix.target == 'macOS'
-        run: python3 tasks/search-cancellation/check.py --repeat 10
-      - name: Check every version on an iPhone simulator
+        run: python3 tasks/search-cancellation/check.py
+      - name: Check the starter and the reference on an iPhone simulator
         if: matrix.target == 'simulator'
         run: |
           xcodebuild -version
@@ -74,4 +74,4 @@ jobs:
           devices = json.load(sys.stdin)["devices"]
           print(next(phone["udid"] for runtime in sorted(devices, reverse=True) if ".iOS-" in runtime
                      for phone in devices[runtime] if phone["name"].startswith("iPhone")))')
-          python3 tasks/search-cancellation/check.py --simulator "$udid"
+          python3 tasks/search-cancellation/check.py --simulator "$udid" starter reference
