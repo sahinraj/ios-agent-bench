@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import pathlib
+import platform
 import signal
 import subprocess
 import sys
@@ -15,9 +16,21 @@ HERE = pathlib.Path(__file__).resolve().parent
 RUNNER = HERE.parents[1] / "runner" / "trial.py"
 sys.path.insert(0, str(RUNNER.parent))
 import trial  # noqa: E402
+import validate  # noqa: E402  (trial adds schema/ to the path)
 
 COUNTER = "struct Counter {\n    func next(_ value: Int) -> Int { value - 1 }\n}\n"
 LABEL = "let label = \"Count\"\n"
+TOOLS = {
+    "xcodebuild -version": "Xcode 26.6\nBuild version 17F113\n",
+    "xcrun --sdk iphonesimulator --show-sdk-version": "26.5\n",
+    "xcrun swift --version": "Apple Swift version 6.3.3 (swiftlang-6.3.3)\nTarget: arm64\n",
+}
+
+
+def runtime(version, build, system="iOS", available=True):
+    return {"identifier": f"com.apple.CoreSimulator.SimRuntime.{system}-"
+            + version.replace(".", "-"),
+            "version": version, "buildversion": build, "isAvailable": available}
 
 
 def listing_digest(files):
@@ -48,27 +61,58 @@ class TrialCase(unittest.TestCase):
             "PROMPT.md": "Make next(_:) count up.\n",
             "starter/Sources/Counter.swift": COUNTER,
             "starter/Sources/Label.swift": LABEL,
-            "grader/CounterTests.swift": "// PRIVATE-GRADER\n",
+            "grader/CounterTests.swift":
+                "final class CounterTests: XCTestCase { func testNext() {} }\n",
             "reference/Counter.swift": "// PRIVATE-REFERENCE\n",
         }.items():
             path = self.task / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
         self.manifest = {
-            "schemaVersion": 1, "id": "counter", "revision": 4, "prompt": "PROMPT.md",
-            "starter": "starter", "editable": ["Sources/Counter.swift"],
+            "schemaVersion": 1, "id": "counter", "revision": 4, "title": "Count up",
+            "platform": "iOS", "minimumOS": "17.0", "minimumSDK": "26.0",
+            "simulatorRuntime": "26.2",
+            "difficulty": {"level": "easy", "rationale": "One wrong operator."},
+            "prompt": "PROMPT.md", "starter": "starter",
             "starterDigest": listing_digest(
                 {"Sources/Counter.swift": COUNTER, "Sources/Label.swift": LABEL}),
-            "limits": {"wallSeconds": 20, "tokens": 5000},
+            "editable": ["Sources/Counter.swift"], "dependencies": [], "fixtureSeed": 0,
+            "limits": {"wallSeconds": 60, "tokens": 5000},
             "grader": "grader", "reference": "reference",
+            "requiredTests": ["CounterTests/testNext"], "license": "MIT",
+            "provenance": {"origin": "Synthetic.", "exposure": "public"},
         }
+        self.tools = dict(TOOLS)
+        self.broken_tool = None
+        self.runtimes = [runtime("26.5", "23F77"), runtime("26.2", "23C54")]
+        self.bin = self.scratch / "bin"
+        self.bin.mkdir()
+        path = mock.patch.dict(os.environ, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}")
+        path.start()
+        self.addCleanup(path.stop)
         self.config = json.loads((HERE / "config.json").read_text())
 
     def command(self, *args):
         return [sys.executable, str(HERE / "fake_agent.py"), *map(str, args)]
 
+    def prepare(self):
+        """Write the manifest, and Xcode's command line tools as scripts with fixed answers."""
+        path = self.task / "task.json"
+        path.write_text(json.dumps(self.manifest))
+        listing = json.dumps({"runtimes": self.runtimes})
+        answers = {**self.tools, "xcrun simctl list runtimes -j": listing}
+        for name in ("xcodebuild", "xcrun"):
+            script = self.bin / name
+            script.write_text(
+                f"#!{sys.executable}\nimport sys\n"
+                f"answer = {answers!r}.get(' '.join([{name!r}, *sys.argv[1:]]))\n"
+                "sys.exit('unexpected command') if answer is None else print(answer, end='')\n"
+                f"sys.exit({int(name == self.broken_tool)})\n")
+            script.chmod(0o755)
+        return path
+
     def run_agent(self, *args, trial_id="t1", **options):
-        record = trial.run_trial(self.task, self.manifest, self.config, self.command(*args),
+        record = trial.run_trial(self.prepare(), self.config, self.command(*args),
                                  self.out, trial_id=trial_id, **options)
         saved = json.loads((self.out / trial_id / "trial.json").read_text())
         self.assertEqual(saved, record)
@@ -89,6 +133,15 @@ class TrialCase(unittest.TestCase):
                 time.sleep(0.02)
             self.assertFalse(alive(pid), f"process {pid} is still running")
 
+    def assertNotLaunched(self, detail):
+        record = self.run_agent("look", self.note)
+        self.assertEnded(record, "invalid", "infrastructure-error")
+        self.assertFalse(self.note.exists(), "the agent ran")
+        self.assertIsNone(record["elapsedSeconds"])
+        self.assertIsNone(record["candidateDigest"])
+        self.assertIn(detail, json.dumps(self.events()))
+        return record
+
 
 class Export(TrialCase):
     def test_agent_sees_only_the_prompt_and_starter(self):
@@ -103,72 +156,118 @@ class Export(TrialCase):
         self.assertNotEqual(seen["env"]["HOME"], os.environ.get("HOME"))
         self.assertNotIn(str(self.task), json.dumps(seen["env"]))
 
-    def assertNotLaunched(self, detail):
-        record = self.run_agent("look", self.note)
-        self.assertEnded(record, "invalid", "infrastructure-error")
+    def assertRefused(self, detail):
+        with self.assertRaisesRegex(trial.InputError, detail):
+            self.run_agent("look", self.note)
         self.assertFalse(self.note.exists(), "the agent ran")
-        self.assertIsNone(record["elapsedSeconds"])
-        self.assertIsNone(record["candidateDigest"])
-        self.assertIn(detail, json.dumps(self.events()))
+        self.assertFalse(self.out.exists(), "a trial was created")
 
-    def test_missing_prompt(self):
-        (self.task / "PROMPT.md").unlink()
-        self.assertNotLaunched("PROMPT.md")
-
-    def test_missing_starter_file(self):
-        (self.task / "starter/Sources/Label.swift").unlink()
-        self.assertNotLaunched("starterDigest")
-
-    def test_missing_starter_directory(self):
-        self.manifest["starter"] = "absent"
-        self.assertNotLaunched("absent")
-
-    def test_editable_file_absent_from_starter(self):
-        self.manifest["editable"] = ["Sources/Absent.swift"]
-        self.assertNotLaunched("Absent.swift")
-
-    def test_link_in_starter(self):
-        path = self.task / "starter/Sources/Label.swift"
-        path.unlink()
-        path.symlink_to(self.task / "grader/CounterTests.swift")
-        self.assertNotLaunched("Label.swift")
-
-    def test_linked_prompt(self):
-        (self.task / "PROMPT.md").unlink()
-        (self.scratch / "outside.md").write_text("outside")
-        (self.task / "PROMPT.md").symlink_to(self.scratch / "outside.md")
-        self.assertNotLaunched("prompt")
-
-    def test_path_outside_the_task(self):
-        (self.scratch / "outside.md").write_text("outside")
-        for value in ("../outside.md", str(self.scratch / "outside.md")):
-            with self.subTest(value):
-                self.manifest["prompt"] = value
-                self.out = self.scratch / f"runs{len(value)}"
-                self.assertNotLaunched("prompt")
-
-    def test_private_material_blocks_the_export(self):
-        self.manifest["prompt"] = "grader/CounterTests.swift"
-        self.assertNotLaunched("grader")
-        self.manifest.update(prompt="PROMPT.md", reference="starter/Sources")
-        self.out = self.scratch / "again"
-        self.assertNotLaunched("reference")
-
-    def test_manifest_blocks_the_export(self):
-        (self.task / "task.json").write_text(json.dumps(self.manifest))
+    def test_manifest_must_pass_the_validator(self):
         self.manifest["prompt"] = "task.json"
-        self.assertNotLaunched("task.json")
+        self.assertRefused("prompt: overlaps the manifest")
+        self.manifest["prompt"] = "grader/CounterTests.swift"
+        self.assertRefused("prompt: overlaps grader")
+        self.manifest["prompt"] = "../outside.md"
+        self.assertRefused("prompt: .* must match")
+        self.manifest["prompt"] = "ABSENT.md"
+        self.assertRefused("prompt: .* does not exist")
+        del self.manifest["prompt"]
+        self.assertRefused("prompt: is required")
+
+    def test_starter_must_match_its_digest(self):
+        (self.task / "starter/Sources/Label.swift").unlink()
+        self.assertRefused("starterDigest")
+
+    def test_starter_changed_after_validation(self):
+        original = validate.inspect
+
+        def change_afterward(path):
+            result = original(path)
+            (self.task / "starter/Sources/Label.swift").write_text("changed")
+            return result
+
+        with mock.patch.object(validate, "inspect", change_afterward):
+            self.assertNotLaunched("starter")
 
     def test_agent_that_cannot_start(self):
-        record = trial.run_trial(self.task, self.manifest, self.config,
+        record = trial.run_trial(self.prepare(), self.config,
                                  [str(self.scratch / "absent")], self.out, trial_id="t1")
         self.assertEnded(record, "invalid", "infrastructure-error")
         self.assertEqual(list(self.temp.iterdir()), [])
 
 
+class Environment(TrialCase):
+    def test_toolchain_is_recorded(self):
+        self.assertEqual(self.run_agent("idle")["environment"], {
+            "xcodeBuild": "17F113", "sdkVersion": "26.5", "runtimeVersion": "26.2",
+            "runtimeBuild": "23C54", "swiftVersion": "6.3.3",
+            "architecture": platform.machine()})
+
+    def test_sdk_older_than_the_task_needs(self):
+        self.tools["xcrun --sdk iphonesimulator --show-sdk-version"] = "26.9\n"
+        self.manifest["minimumSDK"] = "26.10"
+        self.assertEqual(self.assertNotLaunched("minimumSDK")["environment"]["sdkVersion"], "26.9")
+
+    def test_oldest_and_newer_supported_sdk(self):
+        for index, version in enumerate(("26.0", "26.0.1", "26.10", "27.0")):
+            with self.subTest(version):
+                self.tools["xcrun --sdk iphonesimulator --show-sdk-version"] = version
+                record = self.run_agent("idle", trial_id=f"t{index}")
+                self.assertEnded(record, "collected", "completed")
+
+    def test_missing_runtime(self):
+        for index, other in enumerate((
+            runtime("26.5", "23F77"), runtime("26.20", "23Z1"), runtime("25.2", "22C1"),
+            runtime("26.2", "23C54", available=False), runtime("26.2", "23K1", system="tvOS"),
+        )):
+            with self.subTest(other):
+                self.runtimes = [other]
+                self.out = self.scratch / f"runs{index}"
+                environment = self.assertNotLaunched("simulatorRuntime")["environment"]
+                self.assertIsNone(environment["runtimeVersion"])
+                self.assertIsNone(environment["runtimeBuild"])
+
+    def test_newest_patch_release_of_the_runtime(self):
+        self.runtimes += [runtime("26.2.10", "23C99"), runtime("26.2.9", "23C80")]
+        environment = self.run_agent("idle")["environment"]
+        self.assertEqual((environment["runtimeVersion"], environment["runtimeBuild"]),
+                         ("26.2.10", "23C99"))
+
+    def test_unreadable_toolchain(self):
+        for index, (command, answer) in enumerate((
+            ("xcodebuild -version", "xcode-select: error"),
+            ("xcodebuild -version", None),
+            ("xcrun --sdk iphonesimulator --show-sdk-version", ""),
+            ("xcrun swift --version", "unknown"),
+            ("runtimes", [{"version": "26.2"}]),
+            ("runtimes", "none"),
+        )):
+            with self.subTest(command=command, answer=answer):
+                self.tools, self.runtimes = dict(TOOLS), [runtime("26.2", "23C54")]
+                if command == "runtimes":
+                    self.runtimes = answer
+                elif answer is None:
+                    del self.tools[command]
+                else:
+                    self.tools[command] = answer
+                self.out = self.scratch / f"runs{index}"
+                self.assertIsNone(self.assertNotLaunched("toolchain")["environment"])
+
+    def test_tool_that_answers_but_fails(self):
+        self.broken_tool = "xcodebuild"
+        self.assertIsNone(self.assertNotLaunched("toolchain")["environment"])
+
+
 class Limits(TrialCase):
-    def test_deadline_stops_the_agent_and_its_children(self):
+    def allow_short_deadline(self):
+        rule = validate.SCHEMA["properties"]["limits"]["properties"]["wallSeconds"]
+        patcher = mock.patch.dict(rule, minimum=1)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.manifest["limits"]["wallSeconds"] = 1
+
+    def test_deadline_stops_the_agent_and_its_children(self):
+        self.allow_short_deadline()
         started = time.monotonic()
         record = self.run_agent("hang", self.note)
         self.assertLess(time.monotonic() - started, 5)
@@ -178,7 +277,7 @@ class Limits(TrialCase):
         self.assertIn("value + 1", (self.out / "t1/candidate.patch").read_text())
 
     def test_deadline_holds_while_output_floods(self):
-        self.manifest["limits"]["wallSeconds"] = 1
+        self.allow_short_deadline()
         self.assertEnded(self.run_agent("flood"), "failed", "wall-limit")
 
     def test_token_limit_stops_the_agent(self):
@@ -197,7 +296,7 @@ class Limits(TrialCase):
     def test_impossible_limits_are_refused_before_a_trial_exists(self):
         for name in ("wallSeconds", "tokens"):
             for value in (0, -1, True, 1.5, None):
-                limits = {"wallSeconds": 20, "tokens": 5000, name: value}
+                limits = {"wallSeconds": 60, "tokens": 5000, name: value}
                 with self.subTest(limits), self.assertRaises(trial.InputError):
                     self.manifest["limits"] = limits
                     self.run_agent("idle")
@@ -356,7 +455,7 @@ class Lifecycle(TrialCase):
         for change in ({"model": ""}, {"model": None}, {"condition": "other"}, {"extra": 1},
                        {"allowedTools": "edit"}, {"skillDigest": "latest"}):
             with self.subTest(change), self.assertRaises(trial.InputError):
-                trial.run_trial(self.task, self.manifest, {**self.config, **change},
+                trial.run_trial(self.prepare(), {**self.config, **change},
                                 self.command("idle"), self.out)
         del self.config["model"]
         with self.assertRaises(trial.InputError):
@@ -376,11 +475,11 @@ class Lifecycle(TrialCase):
         self.assertEqual(set(record), {
             "schemaVersion", "trialId", "startedAt", "taskId", "taskRevision", "starterDigest",
             "condition", "agentBuild", "model", "reasoning", "skillDigest", "allowedTools",
-            "environmentId", "system", "runnerDigest", "limits", "elapsedSeconds", "tokens",
-            "cost", "candidateDigest", "violations", "stopReason", "status"})
-        self.assertEqual(record["schemaVersion"], 1)
+            "environmentId", "environment", "system", "runnerDigest", "limits", "elapsedSeconds",
+            "tokens", "cost", "candidateDigest", "violations", "stopReason", "status"})
+        self.assertEqual(record["schemaVersion"], 2)
         self.assertEqual((record["taskId"], record["taskRevision"]), ("counter", 4))
-        self.assertEqual(record["limits"], {"wallSeconds": 20, "tokens": 5000})
+        self.assertEqual(record["limits"], {"wallSeconds": 60, "tokens": 5000})
         self.assertNotIn(str(self.scratch), json.dumps(record))
 
     def test_start_is_logged_before_the_agent_runs(self):
@@ -393,9 +492,8 @@ class Lifecycle(TrialCase):
 
 class CommandLine(TrialCase):
     def start(self, *agent):
-        (self.task / "task.json").write_text(json.dumps(self.manifest))
         return subprocess.Popen(
-            [sys.executable, str(RUNNER), str(self.task / "task.json"),
+            [sys.executable, str(RUNNER), str(self.prepare()),
              "--config", str(HERE / "config.json"), "--out", str(self.out),
              "--trial-id", "t1", "--", *self.command(*agent)],
             env={**os.environ, "TMPDIR": str(self.temp)},
@@ -412,7 +510,7 @@ class CommandLine(TrialCase):
                 self.out = self.scratch / agent[0]
                 code, output = self.finish(self.start(*agent))
                 self.assertEqual(code, expected, output)
-        self.manifest["starter"] = "absent"
+        self.runtimes = []
         self.out = self.scratch / "invalid"
         self.assertEqual(self.finish(self.start("fix"))[0], 3)
 
