@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "search-cancellation",
+  "revision": 1,
+  "title": "Keep late search responses from replacing newer ones",
+  "platform": "iOS",
+  "minimumOS": "17.0",
+  "minimumSDK": "26.0",
+  "simulatorRuntime": "26.2",
+  "difficulty": {
+    "level": "medium",
+    "rationale": "One small file, but cancelling the old task is not enough. Late results, late errors, repeated queries and clearing all need the same guard."
+  },
+  "prompt": "README.md",
+  "starter": "starter",
+  "starterDigest": "sha256:a41e84cde85262248f6ea35fad0345f6425fd55bcfba9b66203b8892fe5a8399",
+  "editable": ["SearchModel.swift"],
+  "dependencies": [],
+  "fixtureSeed": 0,
+  "limits": {"wallSeconds": 900, "tokens": 30000},
+  "grader": "grader",
+  "reference": "reference",
+  "requiredTests": [
+    "SearchModelTests/testSearchesInOrder",
+    "SearchModelTests/testFailureThenRecovery",
+    "SearchModelTests/testStateChangesAtOnce",
+    "SearchModelTests/testNewestRequestFailsWithCancellationError",
+    "SearchModelTests/testSpacesAreAQuery",
+    "SearchModelTests/testCancellingTheTaskCancelsItsRequest",
+    "SearchModelTests/testSameQueryIsANewSearch",
+    "SearchModelTests/testLateResponse",
+    "SearchModelTests/testLateResponseAfterNewerFailure",
+    "SearchModelTests/testEarlyResponseWhileNewerIsPending",
+    "SearchModelTests/testReturningToAnEarlierQuery",
+    "SearchModelTests/testClearingTheQuery",
+    "SearchModelTests/testLateFailure",
+    "SearchModelTests/testReplacedRequestIsCancelled"
+  ],
+  "license": "MIT",
+  "provenance": {
+    "origin": "Written for this repository with synthetic data.",
+    "exposure": "public"
+  }
+}
