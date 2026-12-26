@@ -25,6 +25,9 @@ import time
 import uuid
 from decimal import Decimal
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "schema"))
+import validate  # noqa: E402
+
 MAX_FILE_BYTES = 1 << 20
 MAX_VIOLATIONS = 50
 MAX_LINE_BYTES = 1 << 16
@@ -43,6 +46,10 @@ class ExportError(Exception):
     """The task cannot be exported safely, so the agent must not start."""
 
 
+class EnvironmentMismatch(Exception):
+    """The installed toolchain cannot run this task, so the agent must not start."""
+
+
 def is_text(value):
     return type(value) is str and bool(value.strip())
 
@@ -56,29 +63,16 @@ CONFIG = {
     "allowedTools": lambda v: type(v) is list and all(map(is_text, v)),
     "environmentId": is_text,
 }
-# Only the fields used here. The full contract belongs to the manifest validator.
-MANIFEST = {
-    "id": is_text,
-    "revision": lambda v: type(v) is int and v > 0,
-    "prompt": is_text,
-    "starter": is_text,
-    "starterDigest": lambda v: type(v) is str and bool(re.fullmatch(DIGEST, v)),
-    "editable": lambda v: type(v) is list and bool(v) and all(map(is_text, v)),
-    "grader": is_text,
-    "reference": is_text,
-    "limits": lambda v: type(v) is dict and set(v) == {"wallSeconds", "tokens"} and all(
-        type(n) is int and n > 0 for n in v.values()),
-}
 
 
-def require(value, rules, name):
-    if type(value) is not dict:
-        raise InputError(f"{name}: must be a JSON object")
-    for key, usable in rules.items():
-        if key not in value:
-            raise InputError(f"{name}: {key} is required")
-        if not usable(value[key]):
-            raise InputError(f"{name}: {key} is not usable")
+def check_config(config):
+    if type(config) is not dict:
+        raise InputError("config: must be a JSON object")
+    if set(config) != set(CONFIG):
+        raise InputError(f"config: needs exactly these fields: {', '.join(CONFIG)}")
+    for name, usable in CONFIG.items():
+        if not usable(config[name]):
+            raise InputError(f"config: {name} is not usable")
 
 
 def read_json(path):
@@ -88,11 +82,51 @@ def read_json(path):
         raise InputError(f"{path}: {error}") from error
 
 
-def digest(files):
-    """Digest {name: bytes} as the SHA-256 of a sorted `hash  name` listing."""
-    listing = "".join(
-        f"{hashlib.sha256(files[name]).hexdigest()}  {name}\n" for name in sorted(files))
-    return "sha256:" + hashlib.sha256(listing.encode()).hexdigest()
+def ask(*command):
+    """Return the output of a trusted toolchain command."""
+    return subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, check=True, timeout=120).stdout.decode()
+
+
+def find(pattern, text):
+    match = re.search(pattern, text, re.MULTILINE)
+    if not match:
+        raise ValueError(f"unexpected toolchain output: {text[:200]!r}")
+    return match[1]
+
+
+def version(text):
+    return tuple(map(int, text.split(".")))
+
+
+def read_environment(simulator_runtime):
+    """Describe the installed toolchain and the newest runtime matching the task's."""
+    number = r"([0-9]+(?:\.[0-9]+)+)"
+    listing = json.loads(ask("xcrun", "simctl", "list", "runtimes", "-j"))
+    matching = [
+        (version(item["version"]), item["version"], item["buildversion"])
+        for item in listing["runtimes"]
+        if ".iOS-" in item["identifier"] and item["isAvailable"]
+        and version(item["version"])[:2] == version(simulator_runtime)]
+    _, runtime, build = max(matching, default=(None, None, None))
+    return {
+        "xcodeBuild": find(r"^Build version (\S+)$", ask("xcodebuild", "-version")),
+        "sdkVersion": find(f"^{number}$", ask(
+            "xcrun", "--sdk", "iphonesimulator", "--show-sdk-version")),
+        "runtimeVersion": runtime,
+        "runtimeBuild": build,
+        "swiftVersion": find(rf"\bSwift version {number}", ask("xcrun", "swift", "--version")),
+        "architecture": platform.machine(),
+    }
+
+
+def require_environment(environment, manifest):
+    if version(environment["sdkVersion"]) < version(manifest["minimumSDK"]):
+        raise EnvironmentMismatch(f"minimumSDK: needs {manifest['minimumSDK']}, "
+                                  f"found {environment['sdkVersion']}")
+    if environment["runtimeVersion"] is None:
+        raise EnvironmentMismatch(
+            f"simulatorRuntime: iOS {manifest['simulatorRuntime']} is not installed")
 
 
 def read_tree(root):
@@ -117,45 +151,24 @@ def read_tree(root):
             yield name, None, f"cannot be read ({type(error).__name__})"
 
 
-def export(task, manifest, workspace):
-    """Copy the prompt and starter, and return the workspace as {name: bytes}."""
-    def locate(field):
-        path = task
-        for part in manifest[field].split("/"):
-            path = path / part
-            if part in ("", ".", "..") or path.is_symlink():
-                raise ExportError(f"{field}: {manifest[field]!r} leaves the task or is a link")
-        if not path.exists():
-            raise ExportError(f"{field}: {manifest[field]!r} does not exist")
-        return path
-
-    prompt, starter = locate("prompt"), locate("starter")
-    if not prompt.is_file() or not starter.is_dir():
-        raise ExportError("prompt must be a file and starter a directory")
-    contents = {}
-    for name, data, problem in read_tree(starter):
-        if problem:
-            raise ExportError(f"starter: {name!r} {problem}")
-        contents[name] = data
-    # samefile also catches a different spelling on a case-insensitive disk.
-    private_paths = {"grader": locate("grader"), "reference": locate("reference")}
-    if (task / "task.json").exists():
-        private_paths["task.json"] = task / "task.json"
-    for field, private in private_paths.items():
-        for source in (prompt, *(starter / name for name in contents)):
-            if any(parent.samefile(private) for parent in (source, *source.parents)):
-                raise ExportError(f"{field}: {source.name!r} would be exported")
-    if digest(contents) != manifest["starterDigest"]:
-        raise ExportError("starterDigest: does not match the starter")
-    for name in manifest["editable"]:
-        if name not in contents:
-            raise ExportError(f"editable: {name!r} is not in the starter")
-    files = {"PROMPT.md": prompt.read_bytes(),
-             **{"starter/" + name: data for name, data in contents.items()}}
+def write_tree(root, files):
     for name, data in files.items():
-        path = workspace / name
+        path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
+
+
+def export(task, manifest, workspace):
+    """Copy the validated prompt and starter, and return the workspace as {name: bytes}."""
+    files = {"PROMPT.md": (task / manifest["prompt"]).read_bytes()}
+    for name, data, problem in read_tree(task / manifest["starter"]):
+        if problem:
+            raise ExportError(f"starter: {name!r} {problem}")
+        files["starter/" + name] = data
+    write_tree(workspace, files)
+    # Check the copy, because the task could have changed after it was validated.
+    if validate.starter_digest(workspace / "starter") != manifest["starterDigest"]:
+        raise ExportError("starter: changed after it was validated")
     return files
 
 
@@ -181,15 +194,8 @@ def collect(workspace, exported, editable):
     return starter, violations[:MAX_VIOLATIONS]
 
 
-def make_patch(before, after, scratch):
-    """Return a Git patch, relative to the starter, for files whose content changed."""
-    changed = [name for name in before if before[name] != after[name]]
-    for side, files in (("a", before), ("b", after)):
-        (scratch / side).mkdir(parents=True)
-        for name in changed:
-            path = scratch / side / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(files[name])
+def make_patch(scratch):
+    """Return a Git patch, relative to the starter, from scratch/a to scratch/b."""
     # Ignore the maintainer's Git configuration so the same edit gives the same patch.
     env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(scratch),
            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
@@ -197,7 +203,7 @@ def make_patch(before, after, scratch):
         ["git", "diff", "--no-index", "--no-prefix", "--no-ext-diff", "--no-textconv",
          "--no-color", "--binary", "a", "b"],
         cwd=scratch, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
-    if result.returncode not in (0, 1) or result.stderr or bool(result.stdout) != bool(changed):
+    if result.returncode not in (0, 1) or result.stderr:
         raise OSError(f"git diff failed: {result.stderr.decode(errors='replace')[:500]}")
     return result.stdout
 
@@ -317,15 +323,15 @@ def now():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds")
 
 
-def run_trial(task, manifest, config, command, out, trial_id=None, stop=()):
-    """Run one attempt and return its record.
+def run_trial(path, config, command, out, trial_id=None, stop=()):
+    """Run one attempt at the task whose manifest is at path, and return its record.
 
     A true `stop` cancels the attempt. It is polled, so cleanup is never interrupted.
     """
-    require(manifest, MANIFEST, "manifest")
-    require(config, CONFIG, "config")
-    if set(config) != set(CONFIG):
-        raise InputError(f"config: unknown fields {sorted(set(config) - set(CONFIG))}")
+    manifest, errors = validate.inspect(path)
+    if errors:
+        raise InputError("\n".join(errors))
+    check_config(config)
     trial_id = uuid.uuid4().hex if trial_id is None else trial_id
     if not re.fullmatch(TRIAL_ID, trial_id):
         raise InputError("trial id: use letters, digits, hyphens and underscores")
@@ -343,13 +349,14 @@ def run_trial(task, manifest, config, command, out, trial_id=None, stop=()):
             os.fsync(file.fileno())
 
     record = {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "trialId": trial_id,
         "startedAt": now(),
         "taskId": manifest["id"],
         "taskRevision": manifest["revision"],
         "starterDigest": manifest["starterDigest"],
         **{name: config[name] for name in CONFIG},
+        "environment": None,
         "system": f"{platform.system()} {platform.release()} {platform.machine()}",
         "runnerDigest": "sha256:" + hashlib.sha256(
             pathlib.Path(__file__).read_bytes()).hexdigest(),
@@ -365,10 +372,15 @@ def run_trial(task, manifest, config, command, out, trial_id=None, stop=()):
     temp = None
     try:
         temp = pathlib.Path(tempfile.mkdtemp(prefix="trial-"))
+        try:
+            record["environment"] = read_environment(manifest["simulatorRuntime"])
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
+            raise EnvironmentMismatch(f"cannot read the toolchain: {error!r}") from error
+        require_environment(record["environment"], manifest)
         workspace = temp / "workspace"
         for name in ("workspace", "home", "scratch"):
             (temp / name).mkdir()
-        exported = export(pathlib.Path(task).absolute(), manifest, workspace)
+        exported = export(pathlib.Path(path).absolute().parent, manifest, workspace)
         log("exported", files=sorted(exported))
         if stop:
             reason = "cancelled"
@@ -383,10 +395,13 @@ def run_trial(task, manifest, config, command, out, trial_id=None, stop=()):
             record["elapsedSeconds"] = round(elapsed, 3)
             log("stopped", reason=reason, exitCode=process.returncode, usageError=usage.error)
             starter, record["violations"] = collect(workspace, exported, manifest["editable"])
-            record["candidateDigest"] = digest(starter)
             before = {name: exported["starter/" + name] for name in starter}
-            write_file(home / "candidate.patch", make_patch(before, starter, temp / "diff"))
-    except (ExportError, OSError, subprocess.SubprocessError) as error:
+            write_tree(temp / "diff/a", before)
+            write_tree(temp / "diff/b", starter)
+            record["candidateDigest"] = validate.starter_digest(temp / "diff/b")
+            write_file(home / "candidate.patch", make_patch(temp / "diff"))
+    except (ExportError, EnvironmentMismatch, ValueError, OSError,
+            subprocess.SubprocessError) as error:
         reason = "infrastructure-error"
         log("error", detail=f"{type(error).__name__}: {error}")
     finally:
@@ -434,10 +449,9 @@ def main():
     stop = []
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, lambda received, frame: stop.append(received))
-    path = pathlib.Path(args.manifest)
     try:
-        record = run_trial(path.parent, read_json(path), read_json(args.config), args.agent,
-                           args.out, trial_id=args.trial_id, stop=stop)
+        record = run_trial(args.manifest, read_json(args.config), args.agent, args.out,
+                           trial_id=args.trial_id, stop=stop)
     except InputError as error:
         print(error, file=sys.stderr)
         sys.exit(2)
