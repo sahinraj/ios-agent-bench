@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "list-identity",
+  "revision": 1,
+  "title": "Keep a list selection through a reorder",
+  "platform": "iOS",
+  "minimumOS": "17.0",
+  "minimumSDK": "26.0",
+  "simulatorRuntime": "26.2",
+  "difficulty": {
+    "level": "easy",
+    "rationale": "One small file of model logic. The fix is to track identity instead of position."
+  },
+  "prompt": "README.md",
+  "starter": "starter",
+  "starterDigest": "sha256:11db40c3007c30faec217ce8653dd446fe35f626634fa774dbc39bd1f63793e7",
+  "editable": ["Selection.swift"],
+  "dependencies": [],
+  "fixtureSeed": 0,
+  "limits": {"wallSeconds": 900, "tokens": 30000},
+  "grader": "grader",
+  "reference": "reference",
+  "requiredTests": [
+    "SelectionTests/testReorder",
+    "SelectionTests/testDeletionAndReinsertion",
+    "SelectionTests/testInsertAndInvalidIndices"
+  ],
+  "license": "MIT",
+  "provenance": {
+    "origin": "Written for this repository with synthetic data.",
+    "exposure": "public"
+  }
+}
