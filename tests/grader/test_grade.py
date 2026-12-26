@@ -1,0 +1,312 @@
+"""Offline result validation tests. Run: python3 -m unittest discover -s tests/grader"""
+import copy
+import json
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+FIXTURES = ROOT / "tests/grader/fixtures"
+sys.path.insert(0, str(ROOT / "grader"))
+
+import grade  # noqa: E402
+
+REQUIRED = json.loads((FIXTURES / "task.json").read_text())["requiredTests"]
+
+
+class GraderCase(unittest.TestCase):
+    """Each test changes one thing in a copy of a passing candidate and control."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.scratch = pathlib.Path(scratch.name)
+        self.task = self.scratch / "task.json"
+        self.candidate = self.scratch / "candidate"
+        self.control = self.scratch / "control"
+        shutil.copy(FIXTURES / "task.json", self.task)
+        shutil.copytree(FIXTURES / "reference", self.candidate)
+        shutil.copytree(FIXTURES / "reference", self.control)
+
+    def grade(self):
+        return grade.grade(self.task, self.candidate, self.control)
+
+    def set_run(self, folder, **fields):
+        path = folder / "run.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), **fields}))
+
+    def edit_results(self, change, folder=None):
+        path = (folder or self.candidate) / "results.json"
+        results = json.loads(path.read_text())
+        change(results)
+        path.write_text(json.dumps(results))
+
+    def edit_cases(self, change, folder=None):
+        """Pass the suite's list of test cases to change()."""
+        self.edit_results(lambda r: change(suite(r)["children"]), folder)
+
+    def stop(self, folder, status):
+        """Record a run that ended before test results existed."""
+        self.set_run(folder, status=status, exitCode=None)
+        (folder / "results.json").unlink()
+
+    def use_starter(self, folder):
+        shutil.rmtree(folder)
+        shutil.copytree(FIXTURES / "starter", folder)
+
+    def assertOutcome(self, outcome, eligible, reason=""):
+        verdict = self.grade()
+        self.assertEqual((verdict["outcome"], verdict["eligible"]), (outcome, eligible), verdict)
+        self.assertTrue(any(reason in r for r in verdict["reasons"]) or not reason, verdict)
+        return verdict
+
+    def assertInvalid(self, reason):
+        return self.assertOutcome("invalid", None, reason)
+
+
+def suite(results):
+    return results["testNodes"][0]["children"][0]["children"][0]
+
+
+class Scored(GraderCase):
+    def test_success(self):
+        verdict = self.assertOutcome("passed", True)
+        self.assertEqual(verdict["tests"], {test: "passed" for test in REQUIRED})
+        self.assertEqual(verdict["reasons"], [])
+
+    def test_notes_on_a_passing_test_are_harmless(self):
+        note = {"nodeType": "Attachment", "name": "Screenshot"}
+        self.edit_cases(lambda cases: cases[0].update(children=[note]))
+        self.assertOutcome("passed", True)
+
+    def test_failure(self):
+        self.use_starter(self.candidate)
+        verdict = self.assertOutcome("test-failure", True, "SelectionTests/testReorder failed")
+        self.assertEqual(verdict["tests"], {test: "failed" for test in REQUIRED})
+
+    def test_one_failure_among_passes(self):
+        self.set_run(self.candidate, exitCode=65)
+        self.edit_cases(lambda cases: cases[0].update(result="Failed"))
+        self.assertOutcome("test-failure", True, "testDeletionAndReinsertion failed")
+
+    def test_retry_does_not_erase_a_failure(self):
+        attempts = [{"nodeType": "Repetition", "name": "First Run", "result": "Failed"},
+                    {"nodeType": "Repetition", "name": "Retry 1", "result": "Passed"}]
+        self.set_run(self.candidate, exitCode=65)
+        self.edit_cases(lambda cases: cases[0].update(children=attempts))
+        self.assertOutcome("test-failure", True, "testDeletionAndReinsertion failed")
+
+    def test_failure_counts_even_when_another_test_is_skipped(self):
+        def change(cases):
+            cases[0]["result"] = "Failed"
+            cases[1]["result"] = "Skipped"
+        self.set_run(self.candidate, exitCode=65)
+        self.edit_cases(change)
+        self.assertOutcome("test-failure", True, "testDeletionAndReinsertion failed")
+
+    def test_build_failure(self):
+        self.stop(self.candidate, "build-failed")
+        self.assertOutcome("build-failure", True)
+
+    def test_timeout(self):
+        self.stop(self.candidate, "timed-out")
+        self.assertOutcome("timeout", True)
+
+    def test_timeout_ignores_partial_results(self):
+        self.set_run(self.candidate, status="timed-out", exitCode=None)
+        self.assertOutcome("timeout", True)
+
+
+class ExecutionEvidence(GraderCase):
+    def test_zero_tests(self):
+        self.edit_cases(lambda cases: cases.clear())
+        self.assertInvalid("no tests ran")
+
+    def test_empty_report(self):
+        self.edit_results(lambda results: results.update(testNodes=[]))
+        self.assertInvalid("no tests ran")
+
+    def test_every_required_test_must_run(self):
+        for index in range(len(REQUIRED)):
+            with self.subTest(index=index):
+                shutil.copy(FIXTURES / "reference/results.json", self.candidate)
+                self.edit_cases(lambda cases: cases.pop(index))
+                verdict = self.assertInvalid("did not run")
+                self.assertEqual(list(verdict["tests"].values()).count("missing"), 1)
+
+    def test_skip(self):
+        self.edit_cases(lambda cases: cases[0].update(result="Skipped"))
+        self.assertInvalid("testDeletionAndReinsertion was skipped")
+
+    def test_other_results_are_not_passes(self):
+        for result in ("Expected Failure", "unknown", "", None, 1):
+            with self.subTest(result=result):
+                self.edit_cases(lambda cases: cases[0].update(result=result))
+                self.assertInvalid("no usable result")
+
+    def test_skipped_attempt_inside_a_pass(self):
+        attempt = [{"nodeType": "Repetition", "name": "Retry 1", "result": "Skipped"}]
+        self.edit_cases(lambda cases: cases[0].update(children=attempt))
+        self.assertInvalid("was skipped")
+
+    def test_wrong_id(self):
+        self.edit_cases(lambda cases: cases[2].update(nodeIdentifier="SelectionTests/testOther()"))
+        verdict = self.assertInvalid("unexpected test SelectionTests/testOther")
+        self.assertIn("candidate: SelectionTests/testReorder did not run", verdict["reasons"])
+
+    def test_same_test_name_in_another_suite(self):
+        self.edit_cases(lambda cases: cases[2].update(nodeIdentifier="FakeTests/testReorder()"))
+        self.assertInvalid("unexpected test FakeTests/testReorder")
+
+    def test_extra_test(self):
+        extra = {"nodeType": "Test Case", "nodeIdentifier": "SelectionTests/testExtra()",
+                 "result": "Passed"}
+        self.edit_cases(lambda cases: cases.append(extra))
+        self.assertInvalid("unexpected test SelectionTests/testExtra")
+
+    def test_duplicate_id(self):
+        self.edit_cases(lambda cases: cases.append(copy.deepcopy(cases[0])))
+        self.assertInvalid("reported more than once")
+
+    def test_unprintable_id_is_not_echoed(self):
+        self.edit_cases(lambda cases: cases[2].update(nodeIdentifier="/Users/someone/\n::error::"))
+        self.assertNotIn("someone", json.dumps(self.assertInvalid("malformed identifier")))
+
+
+class ContradictoryEvidence(GraderCase):
+    def test_passes_with_a_failing_exit_code(self):
+        self.set_run(self.candidate, exitCode=65)
+        self.assertInvalid("exit code")
+
+    def test_failures_with_a_clean_exit_code(self):
+        self.use_starter(self.candidate)
+        self.set_run(self.candidate, exitCode=0)
+        self.assertInvalid("exit code")
+
+    def test_failed_suite_with_passing_tests(self):
+        self.edit_results(lambda results: suite(results).update(result="Failed"))
+        self.assertInvalid("contradicts")
+
+    def test_results_after_a_failed_build(self):
+        self.set_run(self.candidate, status="build-failed", exitCode=None)
+        self.assertInvalid("results exist")
+
+
+class UnreadableEvidence(GraderCase):
+    def test_missing_files(self):
+        for name in ("results.json", "run.json"):
+            with self.subTest(name=name):
+                shutil.rmtree(self.candidate)
+                shutil.copytree(FIXTURES / "reference", self.candidate)
+                (self.candidate / name).unlink()
+                self.assertInvalid(f"candidate: {name} is missing")
+
+    def test_truncated_results(self):
+        path = self.candidate / "results.json"
+        path.write_text(path.read_text()[:-40])
+        self.assertInvalid("candidate: results.json is not valid JSON")
+
+    def test_other_unreadable_results(self):
+        for text in ("", "[]", "{}", '{"testNodes": {}}', '{"testNodes": [1]}',
+                     '{"testNodes": [], "testNodes": []}', "[" * 200000, "\udcff"):
+            with self.subTest(text=text[:40]):
+                (self.candidate / "results.json").write_text(text, errors="surrogateescape")
+                self.assertInvalid("candidate: results.json")
+
+    def test_linked_results(self):
+        path = self.candidate / "results.json"
+        path.unlink()
+        path.symlink_to(FIXTURES / "reference/results.json")
+        self.assertInvalid("results.json is not a regular file")
+
+    def test_malformed_run_record(self):
+        for field, value in (("schemaVersion", 2), ("schemaVersion", True), ("status", "passed"),
+                             ("status", []), ("exitCode", None), ("exitCode", False),
+                             ("environmentID", ""), ("note", "extra")):
+            with self.subTest(field=field, value=value):
+                shutil.copy(FIXTURES / "reference/run.json", self.candidate)
+                self.set_run(self.candidate, **{field: value})
+                self.assertInvalid("candidate: run.json")
+
+    def test_unknown_status_cannot_become_the_outcome(self):
+        self.stop(self.candidate, "passed")
+        self.assertInvalid("candidate: run.json status")
+
+    def test_run_for_another_task(self):
+        for field, value in (("taskID", "other"), ("taskRevision", 2), ("taskRevision", True)):
+            for folder in (self.candidate, self.control):
+                with self.subTest(field=field, folder=folder.name):
+                    self.set_run(folder, **{field: value})
+                    self.assertInvalid(f"{folder.name}: run.json {field}")
+                    shutil.copy(FIXTURES / "reference/run.json", folder)
+
+
+class ControlRun(GraderCase):
+    """The reference solution, run in the same environment, shows whose fault a failure is."""
+
+    def test_broken_control_excludes_the_trial(self):
+        for status in ("build-failed", "timed-out", "infrastructure-error"):
+            with self.subTest(status=status):
+                shutil.rmtree(self.control)
+                shutil.copytree(FIXTURES / "reference", self.control)
+                self.stop(self.control, status)
+                self.assertOutcome("infrastructure-failure", False, "control")
+
+    def test_failing_control_excludes_a_failing_candidate(self):
+        self.use_starter(self.candidate)
+        self.use_starter(self.control)
+        self.assertOutcome("infrastructure-failure", False, "control: SelectionTests/testReorder failed")
+
+    def test_infrastructure_error_needs_a_broken_control(self):
+        self.stop(self.candidate, "infrastructure-error")
+        self.assertInvalid("control passed")
+
+    def test_unreadable_control_never_excludes_a_trial(self):
+        self.use_starter(self.candidate)
+        (self.control / "results.json").write_text("{")
+        self.assertInvalid("control: results.json")
+
+    def test_control_that_ran_no_tests(self):
+        self.edit_cases(lambda cases: cases.clear(), self.control)
+        self.assertInvalid("control: no tests ran")
+
+    def test_control_from_another_environment(self):
+        self.set_run(self.control, environmentID="other")
+        self.assertInvalid("different environments")
+
+
+class CommandLine(GraderCase):
+    def run_cli(self):
+        return subprocess.run(
+            [sys.executable, str(ROOT / "grader/grade.py"), str(self.task),
+             str(self.candidate), str(self.control)],
+            capture_output=True, text=True, timeout=30)
+
+    def test_exit_codes(self):
+        self.assertEqual(self.run_cli().returncode, 0)
+        self.use_starter(self.candidate)
+        result = self.run_cli()
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(json.loads(result.stdout), self.grade())
+        shutil.rmtree(self.candidate)
+        self.assertEqual(self.run_cli().returncode, 3)
+
+    def test_unusable_task(self):
+        good = json.loads(self.task.read_text())
+        for tests in ([], None, REQUIRED + REQUIRED[:1], ["testReorder"], [1]):
+            with self.subTest(tests=tests):
+                self.task.write_text(json.dumps({**good, "requiredTests": tests}))
+                result = self.run_cli()
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn("requiredTests", result.stderr)
+
+    def test_verdict_leaves_out_failure_text(self):
+        self.use_starter(self.candidate)
+        self.assertNotIn("XCTAssertEqual", self.run_cli().stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
