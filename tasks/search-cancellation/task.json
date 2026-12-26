@@ -26,7 +26,7 @@
     "SearchModelTests/testStateChangesAtOnce",
     "SearchModelTests/testNewestRequestFailsWithCancellationError",
     "SearchModelTests/testSpacesAreAQuery",
-    "SearchModelTests/testTaskWaitsForItsRequest",
+    "SearchModelTests/testCancellingTheTaskCancelsItsRequest",
     "SearchModelTests/testSameQueryIsANewSearch",
     "SearchModelTests/testLateResponse",
     "SearchModelTests/testLateResponseAfterNewerFailure",

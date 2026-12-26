@@ -138,22 +138,16 @@ final class SearchModelTests: XCTestCase {
         XCTAssertEqual(model.state, .loaded(new))
     }
 
-    /// The yields give a task that finishes too early time to show it. A correct
-    /// task cannot finish here, however slow the machine is.
+    /// Cancellation only reaches the held request if the returned task still owns it, so
+    /// this also catches a task that finishes before its request does.
     @MainActor
-    func testTaskWaitsForItsRequest() async {
+    func testCancellingTheTaskCancelsItsRequest() async {
         let (model, service) = makeModel()
         let task = await start("swift", on: model, service)
-        var isFinished = false
-        let watcher = Task {
-            await task.value
-            isFinished = true
-        }
-        for _ in 0..<100 { await Task.yield() }
-        XCTAssertFalse(isFinished, "task-finished-early")
+        task.cancel()
         service.answer(0, with: .success(new))
-        await finish(watcher)
-        XCTAssertEqual(model.state, .loaded(new))
+        await finish(task)
+        XCTAssertEqual(service.sawCancellation[0], true, "task-does-not-own-request")
     }
 
     // MARK: Replaced requests
