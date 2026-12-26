@@ -20,20 +20,31 @@ def require(condition, reason):
         sys.exit(reason)
 
 
+def require_ready(pr):
+    require(pr["state"] == "open" and not pr["draft"], "PR must be ready for review")
+    require(pr["base"]["ref"] == "main", "Wrong target")
+
+
+def set_validated(state, description):
+    api(f"{root}/statuses/{head}", "-f", f"state={state}", "-f", "context=maintainer/validated",
+        "-f", f"target_url={pr['html_url']}", "-f", f"description={description}")
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("number", type=int)
 parser.add_argument("reviewed_sha")
 parser.add_argument("base_sha")
 parser.add_argument("--land", action="store_true", help="attest and squash after checks")
 args = parser.parse_args()
+head = args.reviewed_sha
+for sha in (head, args.base_sha):
+    require(re.fullmatch("[0-9a-f]{40}", sha), "Give each commit as a full commit SHA")
 require(api("user")["login"] == OWNER, "Use the maintainer identity")
 root = "repos/" + REPO
 path = f"{root}/pulls/{args.number}"
 pr = api(path)
-require(pr["state"] == "open" and not pr["draft"], "PR must be ready for review")
-require(pr["base"]["ref"] == "main", "Wrong target")
-head = args.reviewed_sha
-require(re.fullmatch("[0-9a-f]{40}", head) and head == pr["head"]["sha"], "Head changed")
+require_ready(pr)
+require(head == pr["head"]["sha"], "Head changed")
 require(pr["base"]["sha"] == args.base_sha, "Base changed, review again")
 require(api(f"{root}/compare/{args.base_sha}...{head}")["status"] == "ahead",
         "Update branch and review again")
@@ -52,10 +63,20 @@ print("Verified CI:", run["html_url"])
 if not args.land:
     sys.exit(0)
 fresh = api(path)
+require_ready(fresh)
 require(fresh["head"]["sha"] == head and fresh["base"]["sha"] == args.base_sha,
         "Review expired")
-api(f"{root}/statuses/{head}", "-f", "state=success", "-f", "context=maintainer/validated",
-    "-f", f"target_url={pr['html_url']}", "-f", "description=Owner validated the reviewed revision")
-result = api(path + "/merge", "-X", "PUT", "-f", "merge_method=squash", "-f", f"sha={head}")
-require(result["merged"], result.get("message", "Merge rejected"))
+merged = False
+try:
+    set_validated("success", "Owner validated the reviewed revision")
+    result = api(path + "/merge", "-X", "PUT", "-f", "merge_method=squash", "-f", f"sha={head}")
+    merged = result["merged"]
+    require(merged, result.get("message", "Merge rejected"))
+finally:
+    if not merged:
+        try:
+            set_validated("pending", "Merge did not complete, review again")
+        except (OSError, ValueError, subprocess.CalledProcessError):
+            print("Could not reset maintainer/validated. It still says success on", head,
+                  file=sys.stderr)
 print(result["sha"])
