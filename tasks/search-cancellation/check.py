@@ -19,6 +19,7 @@ import tempfile
 TASK = pathlib.Path(__file__).resolve().parent
 REQUIRED = json.loads((TASK / "task.json").read_text("utf-8"))["requiredTests"]
 STALE = {
+    "testSameQueryIsANewSearch",
     "testLateResponse", "testLateResponseAfterNewerFailure",
     "testEarlyResponseWhileNewerIsPending", "testReturningToAnEarlierQuery",
     "testClearingTheQuery", "testLateFailure",
@@ -28,7 +29,8 @@ EXPECTED = {
     "starter": (STALE | {"testReplacedRequestIsCancelled"}, "stale-response"),
     "reference": (set(), None),
     "wrong-fixes/cancel-only": (STALE, "stale-response"),
-    "wrong-fixes/match-query": ({"testReturningToAnEarlierQuery"}, "stale-same-query"),
+    "wrong-fixes/match-query": (
+        {"testSameQueryIsANewSearch", "testReturningToAnEarlierQuery"}, "stale-same-query"),
     "wrong-fixes/check-success-only": (
         {"testLateFailure", "testNewestRequestFailsWithCancellationError"}, "stale-failure"),
     "wrong-fixes/ignore-only": ({"testReplacedRequestIsCancelled"}, "replaced-not-cancelled"),

@@ -129,24 +129,6 @@ final class SearchModelTests: XCTestCase {
     }
 
     @MainActor
-    func testSameQueryIsANewSearch() async {
-        let (model, service) = makeModel()
-        let first = await start("swift", on: model, service)
-        let second = await start("swift", on: model, service)
-        XCTAssertEqual(service.queries.count, 2, "same-query-while-loading")
-        service.answer(0, with: .success(old))
-        await finish(first)
-        service.answer(1, with: .success(old))
-        await finish(second)
-
-        let third = await start("swift", on: model, service)
-        XCTAssertEqual(service.queries.count, 3, "same-query-after-loaded")
-        service.answer(2, with: .success(new))
-        await finish(third)
-        XCTAssertEqual(model.state, .loaded(new))
-    }
-
-    @MainActor
     func testSpacesAreAQuery() async {
         let (model, service) = makeModel()
         let task = await start(" ", on: model, service)
@@ -175,6 +157,25 @@ final class SearchModelTests: XCTestCase {
     }
 
     // MARK: Replaced requests
+
+    @MainActor
+    func testSameQueryIsANewSearch() async {
+        let (model, service) = makeModel()
+        let first = await start("swift", on: model, service)
+        let second = await start("swift", on: model, service)
+        XCTAssertEqual(service.queries.count, 2, "same-query-while-loading")
+        service.answer(0, with: .success(old))
+        await finish(first)
+        XCTAssertEqual(model.state, .loading, "stale-same-query-while-loading")
+        service.answer(1, with: .success(old))
+        await finish(second)
+
+        let third = await start("swift", on: model, service)
+        XCTAssertEqual(service.queries.count, 3, "same-query-after-loaded")
+        service.answer(2, with: .success(new))
+        await finish(third)
+        XCTAssertEqual(model.state, .loaded(new))
+    }
 
     @MainActor
     func testLateResponse() async {
