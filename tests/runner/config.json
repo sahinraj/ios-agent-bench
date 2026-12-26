@@ -1,6 +1,7 @@
 {
   "condition": "baseline",
   "agentBuild": "fake-agent-1",
+  "model": "none",
   "reasoning": null,
   "skillDigest": null,
   "allowedTools": ["edit"],

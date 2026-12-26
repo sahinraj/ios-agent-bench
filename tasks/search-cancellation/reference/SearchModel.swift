@@ -28,6 +28,7 @@ final class SearchModel {
 
     @discardableResult
     func search(_ query: String) -> Task<Void, Never> {
+        current?.cancel()
         current = nil
         newest += 1
         guard !query.isEmpty else {
