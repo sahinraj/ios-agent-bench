@@ -10,11 +10,12 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests/grader/fixtures"
+TASK = ROOT / "tasks/list-identity"
 sys.path.insert(0, str(ROOT / "grader"))
 
 import grade  # noqa: E402
 
-REQUIRED = json.loads((FIXTURES / "task.json").read_text())["requiredTests"]
+REQUIRED = json.loads((TASK / "task.json").read_text())["requiredTests"]
 
 
 class GraderCase(unittest.TestCase):
@@ -24,10 +25,10 @@ class GraderCase(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.scratch = pathlib.Path(scratch.name)
-        self.task = self.scratch / "task.json"
+        self.task = self.scratch / "list-identity/task.json"
         self.candidate = self.scratch / "candidate"
         self.control = self.scratch / "control"
-        shutil.copy(FIXTURES / "task.json", self.task)
+        shutil.copytree(TASK, self.task.parent)
         shutil.copytree(FIXTURES / "reference", self.candidate)
         shutil.copytree(FIXTURES / "reference", self.control)
 
@@ -37,6 +38,20 @@ class GraderCase(unittest.TestCase):
     def set_run(self, folder, **fields):
         path = folder / "run.json"
         path.write_text(json.dumps({**json.loads(path.read_text()), **fields}))
+
+    def set_environment(self, *folders, **fields):
+        for folder in folders:
+            run = json.loads((folder / "run.json").read_text())
+            self.set_run(folder, environment={**run["environment"], **fields})
+
+    def set_simulator(self, version):
+        """Run both on another simulator and have Xcode's reports agree."""
+        self.set_environment(self.candidate, self.control, runtimeVersion=version)
+        for folder in (self.candidate, self.control):
+            self.edit_results(lambda r: r["devices"][0].update(osVersion=version), folder)
+
+    def set_task(self, **fields):
+        self.task.write_text(json.dumps({**json.loads(self.task.read_text()), **fields}))
 
     def edit_results(self, change, folder=None):
         path = (folder or self.candidate) / "results.json"
@@ -292,6 +307,83 @@ class ControlRun(GraderCase):
         self.assertInvalid("different environments")
 
 
+class Environment(GraderCase):
+    """The task names the SDK and simulator that its results are valid for."""
+
+    def test_newer_sdk_is_allowed(self):
+        for version in ("26.0", "26.0.1", "26.10", "27.0"):
+            with self.subTest(version=version):
+                self.set_environment(self.candidate, self.control, sdkVersion=version)
+                self.assertOutcome("passed", True)
+
+    def test_older_sdk_is_not_scored(self):
+        self.set_task(minimumSDK="26.4")
+        for version in ("26.2", "26.3.9", "18.5"):
+            with self.subTest(version=version):
+                self.set_environment(self.candidate, self.control, sdkVersion=version)
+                self.assertOutcome("infrastructure-failure", False,
+                                   f"SDK {version} is older than the task's minimum, 26.4")
+
+    def test_versions_compare_as_numbers(self):
+        self.set_task(minimumSDK="26.10")
+        self.set_environment(self.candidate, self.control, sdkVersion="26.9")
+        self.assertOutcome("infrastructure-failure", False, "SDK 26.9 is older")
+
+    def test_another_simulator_is_not_scored(self):
+        for version in ("26.5", "26.1", "27.2", "26.20"):
+            with self.subTest(version=version):
+                self.set_simulator(version)
+                self.assertOutcome("infrastructure-failure", False,
+                                   f"simulator {version} is not the task's, 26.2")
+
+    def test_simulator_patch_release_is_allowed(self):
+        self.set_simulator("26.2.1")
+        self.assertOutcome("passed", True)
+
+    def test_wrong_environment_never_scores_a_failure(self):
+        self.use_starter(self.candidate)
+        self.set_simulator("26.5")
+        self.assertOutcome("infrastructure-failure", False, "simulator 26.5")
+        self.stop(self.candidate, "build-failed")
+        self.assertOutcome("infrastructure-failure", False, "simulator 26.5")
+
+    def test_report_from_another_simulator(self):
+        for device in ({"osVersion": "26.5", "platform": "iOS Simulator"},
+                       {"osVersion": "26.2", "platform": "iOS"},
+                       {"platform": "iOS Simulator"}, {"osVersion": 26.2}, "iPhone"):
+            with self.subTest(device=device):
+                shutil.copy(FIXTURES / "reference/results.json", self.candidate)
+                self.edit_results(lambda results: results["devices"].append(device))
+                self.assertInvalid("candidate: results.json is not from the recorded simulator")
+
+    def test_report_without_a_device(self):
+        for devices in ([], None, {}, 1):
+            with self.subTest(devices=devices):
+                self.edit_results(lambda results: results.update(devices=devices))
+                self.assertInvalid("results.json is not from the recorded simulator")
+
+    def test_candidate_and_control_details_must_match(self):
+        for field in ("xcodeBuild", "sdkVersion", "runtimeBuild", "swiftVersion", "architecture"):
+            with self.subTest(field=field):
+                shutil.copy(FIXTURES / "reference/run.json", self.control)
+                self.set_environment(self.control, **{field: "26.4"})
+                self.assertInvalid("different environments")
+
+    def test_malformed_environment(self):
+        good = json.loads((self.candidate / "run.json").read_text())["environment"]
+        for environment in (None, [], {}, {**good, "extra": "1"}, {**good, "xcodeBuild": " "},
+                            {**good, "architecture": None}, {**good, "sdkVersion": 26.5},
+                            {**good, "sdkVersion": "26"}, {**good, "runtimeVersion": "iOS 26.2"},
+                            {**good, "runtimeVersion": "26.2\n"}, {**good, "sdkVersion": "٢٦.5"}):
+            with self.subTest(environment=environment):
+                self.set_run(self.candidate, environment=environment)
+                self.assertInvalid("candidate: run.json environment")
+
+    def test_verdict_records_the_environment(self):
+        run = json.loads((self.candidate / "run.json").read_text())
+        self.assertEqual(self.grade()["environment"], run["environment"])
+
+
 class CommandLine(GraderCase):
     def run_cli(self):
         return subprocess.run(
@@ -309,13 +401,18 @@ class CommandLine(GraderCase):
         self.assertEqual(self.run_cli().returncode, 3)
 
     def test_unusable_task(self):
-        good = json.loads(self.task.read_text())
         for tests in ([], None, REQUIRED + REQUIRED[:1], ["testReorder"], [1]):
             with self.subTest(tests=tests):
-                self.task.write_text(json.dumps({**good, "requiredTests": tests}))
+                self.set_task(requiredTests=tests)
                 result = self.run_cli()
                 self.assertEqual(result.returncode, 2, result.stdout)
                 self.assertIn("requiredTests", result.stderr)
+
+    def test_task_must_pass_the_manifest_validator(self):
+        self.set_task(schemaVersion=2)
+        result = self.run_cli()
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("schemaVersion", result.stderr)
 
     def test_verdict_leaves_out_failure_text(self):
         self.use_starter(self.candidate)

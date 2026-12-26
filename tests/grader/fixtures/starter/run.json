@@ -3,6 +3,14 @@
   "taskId": "list-identity",
   "taskRevision": 1,
   "environmentId": "synthetic-ios-26.2",
+  "environment": {
+    "xcodeBuild": "17F113",
+    "sdkVersion": "26.5",
+    "runtimeVersion": "26.2",
+    "runtimeBuild": "23C54",
+    "swiftVersion": "6.3",
+    "architecture": "arm64"
+  },
   "status": "tests-finished",
   "exitCode": 65
 }
