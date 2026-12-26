@@ -16,7 +16,7 @@ Keep it private.
 ## What the agent gets
 
 It starts in a temporary workspace holding `PROMPT.md` and `starter/`. The starter must match
-its digest and contain no links. The grader and reference are never copied.
+its digest and contain no links. The grader, reference and `task.json` are never copied.
 The agent gets an empty `HOME` and `TMPDIR`, plus `PATH`, `LANG` and `DEVELOPER_DIR` if set.
 No other environment variables are passed on. The workspace is deleted afterward.
 
@@ -34,7 +34,8 @@ usage: {"tokens": 1200, "cost": {"amount": "0.0125", "currency": "USD"}}
 
 Other output is discarded, including standard error. An agent that never reports has unknown
 usage, recorded as `null`, and its token limit cannot be enforced. A malformed or decreasing
-report ends the trial as `agent-error`.
+report ends the trial as `agent-error`, and so does a `null` cost after a known one. A report
+that leaves out the cost keeps the last one.
 
 ## Output
 
@@ -56,6 +57,7 @@ Each trial writes to `<out>/<trial id>/`. A used ID is refused, so a retry needs
 Reaching a limit exactly counts as hitting it. `agent-error` covers a nonzero exit.
 Violations are any added, deleted or changed file outside `editable`, and an editable file that
 was deleted, made executable, replaced by a link or grown past 1 MiB. At most 50 are listed.
+Empty folders are ignored because a patch cannot carry them.
 
 The remaining fields copy the task revision and the `--config` file, then add the runner digest,
 operating system, elapsed seconds and usage. `candidateDigest` uses the manifest's starter
