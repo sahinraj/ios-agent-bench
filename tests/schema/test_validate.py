@@ -48,10 +48,11 @@ class ManifestCase(unittest.TestCase):
             f"expected {field}: ...{reason}..., got {errors}",
         )
 
-    def reject(self, field, value, reason):
-        """Set one dotted field and expect an error that names it."""
+    def reject(self, changed, value, reason, field=None):
+        """Set one dotted field and expect an error that names it, or names `field`."""
+        field = field or changed
         target = self.manifest
-        *parents, leaf = field.split(".")
+        *parents, leaf = changed.split(".")
         for name in parents:
             target = target[name]
         original = target[leaf]
@@ -110,6 +111,13 @@ class PathRejection(ManifestCase):
         self.task.rename(self.scratch / "elsewhere")
         self.task.symlink_to(self.scratch / "elsewhere", True)
         self.assertRejected("task.json", "symlink")
+
+    def test_executable_prompt_or_manifest(self):
+        for name, field in (("README.md", "prompt"), ("task.json", "task.json")):
+            (self.task / name).chmod(0o755)
+            with self.subTest(name=name):
+                self.assertRejected(field, "executable")
+            (self.task / name).chmod(0o644)
 
     def test_missing_or_wrong_kind(self):
         self.reject("prompt", "MISSING.md", "does not exist")
@@ -271,11 +279,34 @@ class ManifestShape(ManifestCase):
         shutil.copytree(self.task, copy)
         errors = validate.check_all([self.path, copy / "task.json"])
         self.assertTrue(any("duplicate task id" in e for e in errors), errors)
-        self.assertEqual(validate.check_all([self.path]), [])
 
-    def test_versions_must_be_consistent(self):
-        self.reject("minimumOS", "99.0", "newer than simulatorRuntime")
+    def test_same_manifest_named_twice_is_not_a_duplicate(self):
+        relative = os.path.relpath(self.path)
+        for paths in ([self.path, self.path], [str(self.path), str(self.path)],
+                      [self.path, pathlib.Path(str(self.path))], [self.path, relative]):
+            with self.subTest(paths=paths):
+                self.assertEqual(validate.check_all(paths), [])
+
+    def test_sdk_or_runtime_below_the_deployment_target(self):
+        self.reject("minimumSDK", "16.4", "newer than minimumSDK", field="minimumOS")
+        self.reject("simulatorRuntime", "16.4", "newer than simulatorRuntime", field="minimumOS")
+        self.manifest.update(minimumSDK="26.0", simulatorRuntime="26.0")
+        self.reject("minimumOS", "26.1", "newer than minimumSDK")
+        self.reject("minimumOS", "26.1", "newer than simulatorRuntime")
         self.reject("minimumOS", "seventeen", "must match")
+
+    def test_newer_sdk_with_an_older_compatible_runtime(self):
+        self.manifest.update(minimumOS="17.0", minimumSDK="26.6", simulatorRuntime="26.2")
+        self.save()
+        self.assertEqual(validate.check(self.path), [])
+        self.manifest.update(simulatorRuntime="17.0")
+        self.save()
+        self.assertEqual(validate.check(self.path), [])
+
+    def test_versions_compare_as_numbers(self):
+        self.manifest.update(minimumOS="26.9", minimumSDK="26.10", simulatorRuntime="26.10")
+        self.save()
+        self.assertEqual(validate.check(self.path), [])
 
     def test_dependencies_are_not_supported_yet(self):
         self.reject("dependencies", ["https://example.com/package"], "at most 0")

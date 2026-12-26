@@ -25,12 +25,17 @@ relative to the task directory.
 [task.schema.json](task.schema.json) defines fields, types and limits. The validator also checks that:
 
 - No path is absolute, hidden, passes through a symlink or uses dot segments.
-- Task files are regular and not executable, and no two names differ only by case.
-- `id` matches the task directory, and one run never sees the same `id` twice.
-- `minimumOS` is not newer than `simulatorRuntime`.
+- Task files are regular and not executable. No two names inside the starter, grader or
+  reference differ only by case.
+- `id` matches the task directory, and no two manifests in one run share an `id`.
+  Naming the same file twice is allowed.
+- `minimumOS` is not newer than `minimumSDK` or `simulatorRuntime`. Those two are not compared,
+  because a newer SDK can build for an older runtime. The evaluator must check the installed
+  SDK and runtime against the manifest, since this validator never looks at them.
 - Each `editable` file exists in the starter.
 - Each required test is declared inside its named suite in the grader's Swift source.
-  This is a text check. It does not prove that the test ran.
+  This is a text check. Nested block comments, raw strings and functions nested inside
+  methods can fool it. It does not prove that the test ran.
 
 Version 1 accepts only iOS tasks with public exposure, the MIT license and no
 dependencies. A change to any of these needs a new `schemaVersion` or a schema review.

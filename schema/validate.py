@@ -9,6 +9,7 @@ express, such as symlinks, overlap with grading material and the starter digest.
 import argparse
 import hashlib
 import json
+import os
 import pathlib
 import re
 import stat
@@ -89,6 +90,8 @@ def locate(root, relative, directory):
         return None, f"{relative!r} must be a directory"
     if not directory and not stat.S_ISREG(mode):
         return None, f"{relative!r} must be a regular file"
+    if not directory and mode & 0o111:
+        return None, f"{relative!r} is executable"
     return path, None
 
 
@@ -160,11 +163,12 @@ def content_errors(task, manifest, usable):
 
     if ok("id") and manifest["id"] != task.name:
         yield "id", f"must match its directory, {task.name!r}"
-    if ok("minimumOS", "simulatorRuntime"):
-        oldest, runtime = (tuple(map(int, manifest[n].split(".")))
-                           for n in ("minimumOS", "simulatorRuntime"))
-        if oldest > runtime:
-            yield "minimumOS", "is newer than simulatorRuntime"
+    # The SDK and runtime are not compared: a newer SDK can build for an older runtime.
+    for name in ("minimumSDK", "simulatorRuntime"):
+        if ok("minimumOS", name):
+            oldest, other = (tuple(map(int, manifest[n].split("."))) for n in ("minimumOS", name))
+            if oldest > other:
+                yield "minimumOS", f"is newer than {name}"
 
     for exported in ("prompt", "starter"):
         if ok(exported) and overlaps(manifest[exported], "task.json"):
@@ -253,7 +257,8 @@ def check_all(paths, accepted=lambda path, manifest: None):
         manifest, found = inspect(path)
         if not found:
             first = owners.setdefault(manifest["id"], path)
-            if first is not path:
+            # Naming one file twice is harmless. Two files with one id is not.
+            if not os.path.samefile(first, path):
                 found = [f"id: duplicate task id, also used by {first}"]
         if not found:
             accepted(path, manifest)
