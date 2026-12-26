@@ -1,0 +1,57 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+task="$PWD/tasks/list-identity"
+workspace=$(mktemp -d)
+trap 'rm -rf "$workspace"' EXIT
+mkdir -p "$workspace/Sources/Calibration" "$workspace/Tests/CalibrationTests"
+cp "$task/grader/SelectionTests.swift" "$workspace/Tests/CalibrationTests/"
+cd "$workspace"
+cat > Package.swift <<'SWIFT'
+// swift-tools-version: 6.0
+import PackageDescription
+let package = Package(
+    name: "Calibration",
+    platforms: [.iOS(.v17), .macOS(.v14)],
+    products: [.library(name: "Calibration", targets: ["Calibration"])],
+    targets: [
+        .target(name: "Calibration"),
+        .testTarget(name: "CalibrationTests", dependencies: ["Calibration"])
+    ]
+)
+SWIFT
+cp "$task/starter/Selection.swift" Sources/Calibration/
+if swift test > starter.log 2>&1; then
+    echo "Broken starter unexpectedly passed"
+    exit 1
+fi
+if ! grep -q 'XCTAssertEqual failed.*identity-regression' starter.log; then
+    tail -50 starter.log
+    exit 1
+fi
+echo "RED: observed the expected selection regression"
+cp "$task/reference/Selection.swift" Sources/Calibration/
+swift test > reference.log 2>&1 || { tail -50 reference.log; exit 1; }
+grep 'Executed 3 tests, with 0 failures' reference.log | head -1
+echo "GREEN: all three reference tests passed"
+if [[ ${1:-} == --simulator ]]; then
+    xcodebuild -version
+    device=$(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+devices = json.load(sys.stdin)["devices"]
+for runtime in sorted(devices, reverse=True):
+    if ".iOS-" in runtime:
+        for phone in devices[runtime]:
+            if phone["name"].startswith("iPhone"):
+                print(phone["udid"])
+                sys.exit(0)
+sys.exit("No iPhone simulator available")')
+    echo "Simulator: $device"
+    xcodebuild test -scheme Calibration -destination "platform=iOS Simulator,id=$device" \
+        -parallel-testing-enabled NO -derivedDataPath "$workspace/build" \
+        -only-testing:CalibrationTests/SelectionTests > simulator.log 2>&1 || {
+        tail -60 simulator.log
+        exit 1
+    }
+    grep 'Executed 3 tests, with 0 failures' simulator.log | head -1
+fi
