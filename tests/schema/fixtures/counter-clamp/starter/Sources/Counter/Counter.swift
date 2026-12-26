@@ -6,3 +6,4 @@ struct Counter {
         value += amount
     }
 }
+// Deliberate break: the digest no longer matches.
