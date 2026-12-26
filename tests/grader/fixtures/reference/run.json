@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "taskId": "list-identity",
   "taskRevision": 1,
   "environmentId": "synthetic-ios-26.2",

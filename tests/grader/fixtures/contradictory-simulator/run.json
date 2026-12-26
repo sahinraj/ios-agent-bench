@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 2,
+  "taskId": "list-identity",
+  "taskRevision": 1,
+  "environmentId": "synthetic-ios-26.5",
+  "environment": {
+    "xcodeBuild": "17F113",
+    "sdkVersion": "26.5",
+    "runtimeVersion": "26.5",
+    "runtimeBuild": "23F77",
+    "swiftVersion": "6.3",
+    "architecture": "arm64"
+  },
+  "status": "tests-finished",
+  "exitCode": 0
+}

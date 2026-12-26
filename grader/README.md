@@ -19,6 +19,7 @@ Take the task manifest from a trusted checkout, never from the candidate. It has
 Each run directory holds what the evaluator recorded for one build:
 
 - `run.json`, for example [the reference fixture](../tests/grader/fixtures/reference/run.json).
+  `schemaVersion` is 2. Version 1 records are `invalid` because they have no `environment`.
   `status` is `tests-finished`, `build-failed`, `timed-out` or `infrastructure-error`.
   `exitCode` belongs to the test command and is null unless tests finished.
   `environment` describes the machine and the simulator chosen for the run, even if that
@@ -33,6 +34,8 @@ Each run directory holds what the evaluator recorded for one build:
 The control run is the reference solution, built and tested in the same environment as the
 candidate. It shows whether a failure belongs to the candidate or to the machine.
 
+[The fixtures](../tests/grader/fixtures/README.md) show each kind of evidence and its verdict.
+
 ## Outcomes
 
 | Outcome | Eligible | When |
@@ -46,7 +49,8 @@ candidate. It shows whether a failure belongs to the candidate or to the machine
 
 The SDK must be at least the task's `minimumSDK`. The simulator must be the task's
 `simulatorRuntime`, though its patch release may differ. Xcode's report must name the same
-simulator version that `run.json` records, otherwise the evidence is `invalid`.
+simulator version that `run.json` records, otherwise the evidence is `invalid`. That comes
+first: a wrong environment excludes a trial only when neither run's evidence is `invalid`.
 
 The four scored outcomes need a passing control. `invalid` means someone has to look. It is
 not an exclusion, because a candidate can cause a skipped or missing test and must not
@@ -65,7 +69,8 @@ assertion, and the command itself exits 0.
 ## Calibration
 
 On a Mac with Xcode and an iPhone simulator of the version the task names, this grades real results for the reference, the
-starter, a candidate that does not compile and one that exits early:
+starter, a candidate that does not compile and one that exits early. With a second iOS
+runtime installed, it also checks that a trial on the wrong simulator is excluded:
 
 ```sh
 python3 tests/grader/calibrate.py

@@ -252,13 +252,23 @@ class UnreadableEvidence(GraderCase):
                     self.assertInvalid(f"candidate: {name} is not valid JSON")
 
     def test_malformed_run_record(self):
-        for field, value in (("schemaVersion", 2), ("schemaVersion", True), ("status", "passed"),
+        for field, value in (("schemaVersion", 3), ("schemaVersion", True), ("schemaVersion", "2"), ("status", "passed"),
                              ("status", []), ("exitCode", None), ("exitCode", False),
                              ("environmentId", ""), ("note", "extra")):
             with self.subTest(field=field, value=value):
                 shutil.copy(FIXTURES / "reference/run.json", self.candidate)
                 self.set_run(self.candidate, **{field: value})
                 self.assertInvalid("candidate: run.json")
+
+    def test_version_1_record_explains_what_is_missing(self):
+        path = self.candidate / "run.json"
+        run = json.loads(path.read_text())
+        del run["environment"]
+        path.write_text(json.dumps({**run, "schemaVersion": 1}))
+        self.assertInvalid("candidate: run.json schemaVersion 1 has no environment evidence")
+        # Relabelling an old record does not make it a version 2 record.
+        path.write_text(json.dumps(run))
+        self.assertInvalid("candidate: run.json must have exactly these fields")
 
     def test_unknown_status_cannot_become_the_outcome(self):
         self.stop(self.candidate, "passed")
@@ -288,6 +298,11 @@ class ControlRun(GraderCase):
         self.use_starter(self.candidate)
         self.use_starter(self.control)
         self.assertOutcome("infrastructure-failure", False, "control: SelectionTests/testReorder failed")
+
+    def test_broken_control_explains_a_candidate_without_results(self):
+        self.stop(self.control, "infrastructure-error")
+        self.edit_cases(lambda cases: cases.clear())
+        self.assertOutcome("infrastructure-failure", False, "candidate: no tests ran")
 
     def test_infrastructure_error_needs_a_broken_control(self):
         self.stop(self.candidate, "infrastructure-error")
@@ -356,6 +371,25 @@ class Environment(GraderCase):
                 self.edit_results(lambda results: results["devices"].append(device))
                 self.assertInvalid("candidate: results.json is not from the recorded simulator")
 
+    def test_wrong_environment_does_not_hide_unusable_evidence(self):
+        for folder in (self.candidate, self.control):
+            with self.subTest(folder=folder.name):
+                self.set_simulator("26.5")
+                self.edit_results(lambda r: r["devices"][0].update(osVersion="26.2"), folder)
+                verdict = self.assertInvalid(
+                    f"{folder.name}: results.json is not from the recorded simulator")
+                self.assertIn("simulator 26.5 is not the task's, 26.2", verdict["reasons"])
+
+    def test_wrong_environment_does_not_hide_a_contradictory_exit_code(self):
+        self.set_simulator("26.5")
+        self.set_run(self.candidate, exitCode=65)
+        self.assertInvalid("exit code contradicts")
+
+    def test_wrong_sdk_does_not_hide_unusable_evidence(self):
+        self.set_environment(self.candidate, self.control, sdkVersion="18.0")
+        self.edit_results(lambda r: r["devices"][0].update(osVersion="26.5"))
+        self.assertInvalid("candidate: results.json is not from the recorded simulator")
+
     def test_report_without_a_device(self):
         for devices in ([], None, {}, 1):
             with self.subTest(devices=devices):
@@ -382,6 +416,33 @@ class Environment(GraderCase):
     def test_verdict_records_the_environment(self):
         run = json.loads((self.candidate / "run.json").read_text())
         self.assertEqual(self.grade()["environment"], run["environment"])
+
+
+class RecordedFixtures(unittest.TestCase):
+    """fixtures/README.md lists these verdicts, so they can be checked by hand."""
+
+    def assertVerdict(self, candidate, control, outcome, eligible, reasons):
+        verdict = grade.grade(TASK / "task.json", FIXTURES / candidate, FIXTURES / control)
+        self.assertEqual(
+            (verdict["outcome"], verdict["eligible"], verdict["reasons"]),
+            (outcome, eligible, reasons))
+
+    def test_valid_trial_passes(self):
+        self.assertVerdict("reference", "reference", "passed", True, [])
+
+    def test_version_1_record_is_invalid(self):
+        self.assertVerdict("version-1", "reference", "invalid", None, [
+            "candidate: run.json schemaVersion 1 has no environment evidence. Record the run "
+            "again as version 2, which requires an environment object"])
+
+    def test_contradictory_simulator_is_invalid(self):
+        self.assertVerdict("contradictory-simulator", "wrong-simulator", "invalid", None, [
+            "candidate: results.json is not from the recorded simulator",
+            "simulator 26.5 is not the task's, 26.2"])
+
+    def test_consistent_wrong_simulator_is_excluded(self):
+        self.assertVerdict("wrong-simulator", "wrong-simulator", "infrastructure-failure", False, [
+            "simulator 26.5 is not the task's, 26.2"])
 
 
 class CommandLine(GraderCase):

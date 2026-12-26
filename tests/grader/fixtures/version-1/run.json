@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "taskId": "list-identity",
+  "taskRevision": 1,
+  "environmentId": "synthetic-ios-26.2",
+  "status": "tests-finished",
+  "exitCode": 0
+}
