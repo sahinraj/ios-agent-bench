@@ -14,10 +14,10 @@ defaults:
   run:
     shell: bash
 jobs:
-  manifest:
-    name: Manifest suite (${{ matrix.os }})
+  offline:
+    name: Offline suites (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -27,9 +27,26 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Test the validator
+      # Every step runs even when an earlier one fails, so one run shows every broken suite.
+      - name: Manifest suite
         run: python3 -m unittest discover -s tests/schema
+      - name: Grader suite
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest discover -s tests/grader
+      - name: Runner suite
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest discover -s tests/runner
       - name: Validate every task, including any that has no manifest
+        if: ${{ !cancelled() }}
         run: |
           tasks=(tasks/*/)
           python3 schema/validate.py "${tasks[@]/%/task.json}"
+  grader-calibration:
+    name: Grader calibration on a simulator
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: python3 tests/grader/calibrate.py
