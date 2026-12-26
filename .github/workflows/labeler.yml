@@ -1,14 +1,13 @@
 name: Label pull request
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
+  workflow_run:
+    workflows: [Verify]
+    types: [requested]
 permissions: {}
-concurrency:
-  group: labeler-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
 jobs:
   label:
     name: Apply area labels
+    if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -17,7 +16,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
-      PR_NUMBER: ${{ github.event.pull_request.number }}
+      HEAD_REPO_ID: ${{ github.event.workflow_run.head_repository.id }}
+      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
     steps:
       - name: Apply area labels from changed paths
         run: |
@@ -29,11 +29,12 @@ jobs:
           import sys
 
           repo = os.environ["REPO"]
-          number = os.environ["PR_NUMBER"]
+          head_repo_id = os.environ["HEAD_REPO_ID"]
+          head_branch = os.environ["HEAD_BRANCH"]
           if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
               sys.exit(f"Unexpected repository name: {repo!r}")
-          if not re.fullmatch(r"[0-9]+", number):
-              sys.exit(f"Unexpected pull request number: {number!r}")
+          if not head_repo_id.isdecimal() or not head_branch:
+              sys.exit("Missing workflow head repository or branch")
 
           def gh_json(endpoint):
               out = subprocess.check_output(["gh", "api", "--paginate", "--slurp", endpoint])
@@ -57,29 +58,39 @@ jobs:
                       found.add("documentation")
               return found
 
-          files = gh_json(f"repos/{repo}/pulls/{number}/files")
-          paths = []
-          for entry in files:
-              paths.append(entry["filename"])
-              if entry.get("previous_filename"):
-                  paths.append(entry["previous_filename"])
+          def label_pr(number):
+              files = gh_json(f"repos/{repo}/pulls/{number}/files")
+              paths = []
+              for entry in files:
+                  paths.append(entry["filename"])
+                  if entry.get("previous_filename"):
+                      paths.append(entry["previous_filename"])
 
-          desired = labels_for(paths)
-          if not desired:
-              print("No area labels matched.")
-              raise SystemExit(0)
+              desired = labels_for(paths)
+              if not desired:
+                  print("No area labels matched.")
+                  return
 
-          existing = {label["name"] for label in gh_json(f"repos/{repo}/issues/{number}/labels")}
-          missing = sorted(desired - existing)
-          if not missing:
-              print("Labels already up to date:", sorted(desired))
-              raise SystemExit(0)
+              existing = {label["name"] for label in gh_json(f"repos/{repo}/issues/{number}/labels")}
+              missing = sorted(desired - existing)
+              if not missing:
+                  print("Labels already up to date:", sorted(desired))
+                  return
 
-          payload = json.dumps({"labels": missing}).encode("utf-8")
-          subprocess.run(
-              ["gh", "api", "-X", "POST", f"repos/{repo}/issues/{number}/labels", "--input", "-"],
-              input=payload,
-              check=True,
-          )
-          print("Added labels:", missing)
+              payload = json.dumps({"labels": missing}).encode("utf-8")
+              subprocess.run(
+                  ["gh", "api", "-X", "POST", f"repos/{repo}/issues/{number}/labels", "--input", "-"],
+                  input=payload,
+                  check=True,
+              )
+              print("Added labels:", missing)
+
+          # GitHub can omit workflow_run.pull_requests for a fork. Match its
+          # immutable repository ID and exact head branch against open PRs.
+          for pr in gh_json(f"repos/{repo}/pulls?state=open&per_page=100"):
+              candidate = pr["head"]
+              if ((candidate.get("repo") or {}).get("id") == int(head_repo_id)
+                      and candidate["ref"] == head_branch):
+                  label_pr(pr["number"])
+
           EOF
