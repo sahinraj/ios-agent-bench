@@ -16,7 +16,7 @@
     {
       "name": "Calibration",
       "nodeType": "Test Plan",
-      "result": "Passed",
+      "result": "Failed",
       "children": [
         {
           "name": "CalibrationTests",

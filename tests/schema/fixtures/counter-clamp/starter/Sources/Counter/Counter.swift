@@ -6,3 +6,4 @@ struct Counter {
         value += amount
     }
 }
+// broken on purpose

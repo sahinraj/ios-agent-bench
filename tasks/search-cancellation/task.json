@@ -13,7 +13,7 @@
   },
   "prompt": "README.md",
   "starter": "starter",
-  "starterDigest": "sha256:a41e84cde85262248f6ea35fad0345f6425fd55bcfba9b66203b8892fe5a8399",
+  "starterDigest": "sha256:000084cde85262248f6ea35fad0345f6425fd55bcfba9b66203b8892fe5a8399",
   "editable": ["SearchModel.swift"],
   "dependencies": [],
   "fixtureSeed": 0,
