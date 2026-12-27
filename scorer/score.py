@@ -33,6 +33,7 @@ RECORD_FIELDS = {"schemaVersion", "trialId", "startedAt", "taskId", "taskRevisio
                  "starterDigest", *trial.CONFIG, "environment", "system", "runnerDigest",
                  "limits", "elapsedSeconds", "tokens", "cost", "candidateDigest", "violations",
                  "stopReason", "status"}
+RECORD_VERSIONS = {2: RECORD_FIELDS, 3: RECORD_FIELDS | {"agentLaunched"}}
 EVALUATION_FIELDS = {"schemaVersion", "trialId", "startedAt", "candidateDigest", "graderDigest",
                      "referenceDigest", "verdict"}
 VERDICT_FIELDS = {"schemaVersion", "taskId", "taskRevision", "environmentId", "environment",
@@ -189,9 +190,10 @@ def is_cost(value):
 
 def check_trial(record, trial_id, plan, entry, task):
     """Raise Problem unless trial.json is well formed and is the trial that was planned."""
-    require(type(record) is dict and same(record.get("schemaVersion"), 2),
-            "trial.json schemaVersion must be 2")
-    require(set(record) == RECORD_FIELDS, "trial.json does not have the runner's fields")
+    version = record.get("schemaVersion") if type(record) is dict else None
+    require(grade.is_integer(version) and version in RECORD_VERSIONS,
+            "trial.json schemaVersion must be 2 or 3")
+    require(set(record) == RECORD_VERSIONS[version], "trial.json does not have the runner's fields")
     expected = {
         "trialId": trial_id, "taskId": task["id"], "taskRevision": task["revision"],
         "starterDigest": task["starterDigest"], "limits": task["limits"],
@@ -224,6 +226,13 @@ def check_trial(record, trial_id, plan, entry, task):
         require(is_environment(record["environment"]) and elapsed is not None
                 and matches(trial.DIGEST, record["candidateDigest"]),
                 "trial.json status contradicts its missing evidence")
+    if version == 3:
+        launched = record["agentLaunched"]
+        require(launched is None or type(launched) is bool, "trial.json agentLaunched is not usable")
+        ran = violations or any(record[name] is not None for name in
+                                ("elapsedSeconds", "tokens", "cost", "candidateDigest"))
+        require(launched is True or not ran,
+                "trial.json agentLaunched contradicts its evidence of a run")
 
 
 def check_evaluation(evaluation, record, task):
@@ -314,10 +323,12 @@ def classify(record, history):
     if stop_reason == "cancelled":
         raise Problem("cancelled", "the attempt was cancelled, so it has no result")
     if stop_reason == "infrastructure-error":
-        # The runner does not record whether the agent had started. If it had, it could have
-        # caused the error, and empty usage fields do not rule that out.
-        raise Problem("unconfirmed-exclusion",
-                      "the runner cannot show that the infrastructure error came before the agent")
+        # An agent that had started could have caused the error. Empty usage fields do not rule
+        # that out, and version 2 records do not say.
+        require(record.get("agentLaunched") is False,
+                "the record does not show that the infrastructure error came before the agent",
+                "unconfirmed-exclusion")
+        return "excluded", stop_reason, "the runner stopped before the agent launched"
     if status == "failed":
         return "failed", STOPPED[stop_reason], (
             f"the runner's stop reason was {stop_reason}, violations: {len(record['violations'])}")
