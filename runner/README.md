@@ -62,7 +62,7 @@ Each trial writes to `<out>/<trial id>/`. A used ID is refused, so a retry needs
 
 | Status | Meaning | `stopReason` |
 |---|---|---|
-| `collected` | Ready to grade. Not a pass. | `completed` |
+| `collected` | Ready for [evaluation](../grader/README.md). Not a pass. | `completed` |
 | `failed` | Counts as a failed attempt | `wall-limit`, `token-limit`, `agent-error`, `background-process`, or `completed` with `violations` |
 | `invalid` | Not the agent's result, so excluded | `infrastructure-error`, `cancelled` |
 
