@@ -792,16 +792,16 @@ final class SearchModel {
       eligible: 'eligible: false',
       exitCode: 'exit 3',
       badge: 'info',
-      short: 'The reference control failed on the same environment.',
-      detail: '{"outcome":"infrastructure-failure","eligible":false,"exitCode":3,"note":"Excluded — published separately"}'
+      short: 'The control failed too, or the SDK or simulator is wrong for the task.',
+      detail: '{"outcome":"infrastructure-failure","eligible":false,"exitCode":3,"fixture":"wrong-simulator (26.5 vs 26.2)"}'
     },
     {
       name: 'invalid',
       eligible: 'eligible: null',
       exitCode: 'exit 3',
       badge: 'warn',
-      short: 'Evidence is missing, skipped, duplicated, or contradictory.',
-      detail: '{"outcome":"invalid","eligible":null,"exitCode":3,"note":"Requires triage — never silently excluded"}'
+      short: 'Evidence is missing, skipped, duplicated, v1 (no environment), or contradictory.',
+      detail: '{"outcome":"invalid","eligible":null,"exitCode":3,"fixtures":["version-1","contradictory-simulator"]}'
     }
   ];
 

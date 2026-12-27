@@ -116,6 +116,7 @@ a {
 code, pre, kbd, .mono {
   font-family: var(--font-mono);
 }
+code { overflow-wrap: break-word; }
 
 button {
   font-family: inherit;
@@ -1437,7 +1438,8 @@ tbody td:first-child { color: var(--ink); font-weight: 560; white-space: nowrap;
   .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-@media (max-width: 760px) {
+/* The full navigation row needs roughly 920px before wrapping. */
+@media (max-width: 940px) {
   .nav-links {
     display: none;
     position: absolute;
@@ -1457,8 +1459,15 @@ tbody td:first-child { color: var(--ink); font-weight: 560; white-space: nowrap;
   .nav-links a:last-child { border-bottom: 0; }
   .menu-btn { display: inline-flex; }
   .nav-author { display: none; }
+}
+
+@media (max-width: 760px) {
   .sim-columns, .command-grid, .arch-notes, .outcome-grid, .ecosystem-grid, .pilot-strip {
     grid-template-columns: 1fr;
   }
   .task-pill { border-right: 0; border-bottom: 1px solid var(--line); }
+}
+
+@media (max-width: 360px) {
+  .brand { white-space: normal; line-height: 1.2; }
 }

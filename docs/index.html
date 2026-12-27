@@ -307,26 +307,26 @@
 
             <!-- Stage 2 -->
             <rect x="332" y="24" width="256" height="162" rx="14" fill="var(--surface)" stroke="var(--line-strong)" stroke-width="1.2"/>
-            <text x="354" y="54" fill="var(--warn)" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" letter-spacing="0.08em">02 · RUNNER</text>
+            <text x="354" y="54" fill="var(--warn)" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" letter-spacing="0.08em">02 · RUNNER (V2)</text>
             <text x="354" y="80" fill="var(--ink)" font-family="Inter, sans-serif" font-size="17" font-weight="600">runner/trial.py</text>
-            <text x="354" y="106" fill="var(--ink-secondary)" font-family="Inter, sans-serif" font-size="12.5">Exports prompt + starter only.</text>
-            <text x="354" y="124" fill="var(--ink-secondary)" font-family="Inter, sans-serif" font-size="12.5">Enforces wall/token limits, kills</text>
-            <text x="354" y="142" fill="var(--ink-secondary)" font-family="Inter, sans-serif" font-size="12.5">process groups, diffs allowlist.</text>
-            <rect x="354" y="156" width="182" height="20" rx="4" fill="var(--warn-soft)"/>
-            <text x="364" y="170" fill="var(--warn)" font-family="JetBrains Mono, monospace" font-size="10.5">candidate.patch · trial.json</text>
+            <text x="354" y="106" fill="var(--ink-secondary)" font-family="Inter, sans-serif" font-size="12.5">Checks manifest &amp; SDK/runtime</text>
+            <text x="354" y="124" fill="var(--ink-secondary)" font-family="Inter, sans-serif" font-size="12.5">before start. Limits wall/tokens,</text>
+            <text x="354" y="142" fill="var(--ink-secondary)" font-family="Inter, sans-serif" font-size="12.5">kills process groups, diffs edits.</text>
+            <rect x="354" y="156" width="188" height="20" rx="4" fill="var(--warn-soft)"/>
+            <text x="364" y="170" fill="var(--warn)" font-family="JetBrains Mono, monospace" font-size="10.5">trial.json v2 · patch</text>
 
             <!-- Arrow 2 -->
             <line x1="590" y1="105" x2="642" y2="105" stroke="var(--ink-muted)" stroke-width="1.6" marker-end="url(#arrow)"/>
-            <text x="616" y="94" text-anchor="middle" fill="var(--ink-muted)" font-family="JetBrains Mono, monospace" font-size="9.5">xcresult</text>
-            <text x="616" y="122" text-anchor="middle" fill="var(--ink-muted)" font-family="JetBrains Mono, monospace" font-size="9.5">+ control</text>
+            <text x="616" y="94" text-anchor="middle" fill="var(--ink-muted)" font-family="JetBrains Mono, monospace" font-size="9.5">run.json v2</text>
+            <text x="616" y="122" text-anchor="middle" fill="var(--ink-muted)" font-family="JetBrains Mono, monospace" font-size="9.5">+ xcresult</text>
 
             <!-- Stage 3 -->
             <rect x="648" y="24" width="256" height="162" rx="14" fill="var(--surface)" stroke="var(--line-strong)" stroke-width="1.2"/>
-            <text x="670" y="54" fill="var(--pass)" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" letter-spacing="0.08em">03 · GRADER</text>
+            <text x="670" y="54" fill="var(--pass)" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" letter-spacing="0.08em">03 · GRADER (V2)</text>
             <text x="670" y="80" fill="var(--ink)" font-family="Inter, sans-serif" font-size="17" font-weight="600">grader/grade.py</text>
-            <text x="670" y="106" fill="var(--ink-secondary)" font-family="Inter, sans-serif" font-size="12.5">Pure file reader — never compiles</text>
-            <text x="670" y="124" fill="var(--ink-secondary)" font-family="Inter, sans-serif" font-size="12.5">candidate code. Verifies every</text>
-            <text x="670" y="142" fill="var(--ink-secondary)" font-family="Inter, sans-serif" font-size="12.5">required test ID vs control run.</text>
+            <text x="670" y="106" fill="var(--ink-secondary)" font-family="Inter, sans-serif" font-size="12.5">Validates task, SDK, runtime,</text>
+            <text x="670" y="124" fill="var(--ink-secondary)" font-family="Inter, sans-serif" font-size="12.5">and Xcode report consistency</text>
+            <text x="670" y="142" fill="var(--ink-secondary)" font-family="Inter, sans-serif" font-size="12.5">against a paired control run.</text>
             <rect x="670" y="156" width="144" height="20" rx="4" fill="var(--pass-soft)"/>
             <text x="680" y="170" fill="var(--pass)" font-family="JetBrains Mono, monospace" font-size="10.5">JSON verdict (0/1/3)</text>
           </svg>
@@ -334,28 +334,30 @@
 
         <div class="arch-notes">
           <div class="note-card">
-            <span class="note-kicker">runner/trial.py</span>
-            <h3>Allowlist-only patch capture</h3>
+            <span class="note-kicker">runner/trial.py · record v2</span>
+            <h3>Toolchain preflight &amp; patch capture</h3>
             <p>
-              Records cumulative token and cost reports, discards untrusted stderr, and flags any
-              deleted, executable, symlinked, oversized (&gt;1 MiB), or out-of-scope file as a violation.
-              Not yet an OS sandbox—run only with trusted agents until inside disposable workers.
+              Validates the manifest via <code>schema/validate.py</code> and verifies the installed SDK
+              and iOS simulator runtime before starting the agent (ending as <code>infrastructure-error</code>
+              if mismatched). Records <code>environment</code>, enforces budgets, and flags out-of-scope edits.
             </p>
           </div>
           <div class="note-card">
-            <span class="note-kicker">grader/grade.py</span>
-            <h3>Control-paired evaluation</h3>
+            <span class="note-kicker">grader/grade.py · run.json v2</span>
+            <h3>Environment-verified verdicts</h3>
             <p>
-              Every candidate run is compared against a reference control run built on the same machine.
-              Failure messages are stripped from verdicts so local paths cannot leak into reports.
+              Compares recorded SDK, simulator runtime, and Xcode’s report <code>osVersion</code>
+              against the task manifest and paired control run. Version 1 records and contradictory
+              evidence are marked <code>invalid</code> before exclusions are applied.
             </p>
           </div>
           <div class="note-card">
-            <span class="note-kicker">scripts/hygiene.py</span>
-            <h3>Strict repository hygiene</h3>
+            <span class="note-kicker">scripts/hygiene.py · suites.yml</span>
+            <h3>Automated suites &amp; hygiene</h3>
             <p>
-              Rejects binary payloads, symlinks, files over 1 MiB, private keys, tokens,
-              <code>.xcresult</code> bundles, <code>.sqlite</code> stores, and local <code>runs/</code> directories on every commit and PR.
+              Rejects binary payloads, symlinks, secrets, <code>.xcresult</code> bundles,
+              <code>.sqlite</code> stores, and local <code>runs/</code>. PR CI runs every offline
+              suite on Linux &amp; macOS plus Xcode simulator checks via <code>suites.yml</code>.
             </p>
           </div>
         </div>
@@ -372,7 +374,7 @@
               With Swift 6.4.4 on Linux, <code>swift test --parallel --xunit-output</code> reports a skipped test
               as passed—and reports three passes when a candidate calls <code>exit(0)</code> before any assertion,
               with exit code <code>0</code>. Official verdicts require structured JSON exported via
-              <code>xcrun xcresulttool get test-results tests</code>.
+              <code>xcrun xcresulttool get test-results tests</code> inside a <code>run.json</code> v2 record.
             </p>
           </div>
         </div>
@@ -380,7 +382,7 @@
         <div style="margin-top:2.75rem;">
           <p class="eyebrow">Grader Verdict Taxonomy</p>
           <p style="margin:-0.5rem 0 0;color:var(--ink-secondary);font-size:0.95rem;">
-            Select an outcome from <code>grader/README.md</code> to inspect eligibility and exit code semantics.
+            Select an outcome from <code>grader/README.md</code> to inspect eligibility, exit codes, and the 5 recorded fixtures in <code>tests/grader/fixtures/</code>.
           </p>
           <div class="outcome-grid" id="outcome-grid" role="tablist" aria-label="Grader outcomes"></div>
           <div class="outcome-detail" id="outcome-detail" role="status" aria-live="polite"></div>
@@ -394,8 +396,8 @@
           <p class="eyebrow">Reproduce Locally</p>
           <h2>Verify every layer from a reviewed checkout.</h2>
           <p>
-            Host and simulator calibration requires macOS with Xcode 26 or newer and an installed iPhone
-            simulator. The schema, runner, grader, and hygiene suites run offline with Python 3.9+.
+            Host and simulator calibration requires macOS with Xcode 26 or newer and the task’s iPhone
+            simulator runtime. All unit suites (including mocked Xcode runner tests) run offline with Python 3.9+.
           </p>
         </div>
 
@@ -416,7 +418,7 @@
             <div class="cmd-card-head">
               <div>
                 <h3>Offline unit suites</h3>
-                <span>Grader, runner, and manifest validator</span>
+                <span>Grader, runner (fake Xcode tools), and validator</span>
               </div>
               <button class="copy-btn" type="button" data-copy="cmd-unit">Copy</button>
             </div>
@@ -439,14 +441,15 @@
           <div class="cmd-card">
             <div class="cmd-card-head">
               <div>
-                <h3>Grade a recorded trial</h3>
-                <span>Exit 0 pass · 1 scored fail · 3 no score · 2 bad input</span>
+                <h3>Grade recorded v2 fixtures</h3>
+                <span>Try reference, starter, wrong-simulator, contradictory-simulator, version-1</span>
               </div>
               <button class="copy-btn" type="button" data-copy="cmd-grade">Copy</button>
             </div>
-            <div class="cmd-box"><code id="cmd-grade"><span class="prompt">$</span>python3 grader/grade.py \
+            <div class="cmd-box"><code id="cmd-grade"><span class="prompt">$</span>f=tests/grader/fixtures
+<span class="prompt">$</span>python3 grader/grade.py \
   tasks/list-identity/task.json \
-  CANDIDATE_RUN CONTROL_RUN</code></div>
+  $f/reference $f/reference</code></div>
           </div>
         </div>
       </div>
