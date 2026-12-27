@@ -263,13 +263,20 @@ def check_evaluation(evaluation, record, task):
                 f"the verdict's {name} does not match trial.json", "mismatch")
 
 
+def is_plain_folder(path):
+    return path.is_dir() and not path.is_symlink()
+
+
+def find_evaluations(folder):
+    """Return {number: path} for the names the evaluator uses, whatever they turn out to be."""
+    numbers = ((re.fullmatch(r"evaluation-([1-9][0-9]{0,5})", path.name), path)
+               for path in folder.iterdir())
+    return {int(number[1]): path for number, path in numbers if number}
+
+
 def read_evaluations(folder, record, task):
     """Return (history, problems). The history keeps every evaluation, usable or not."""
-    found = {}
-    for path in folder.iterdir():
-        number = re.fullmatch(r"evaluation-([1-9][0-9]{0,5})", path.name)
-        if number:
-            found[int(number[1])] = path
+    found = find_evaluations(folder)
     history, problems = [], []
     if found and max(found) != len(found):
         problems.append(("missing-record", "an earlier evaluation was removed"))
@@ -278,7 +285,7 @@ def read_evaluations(folder, record, task):
                 "testsNotPassed": []}
         history.append(item)
         try:
-            require(path.is_dir() and not path.is_symlink(), "is not a plain folder")
+            require(is_plain_folder(path), "is not a plain folder")
             if not os.path.lexists(path / "evaluation.json"):
                 item["status"] = "interrupted"  # The evaluator writes the verdict last.
                 continue
@@ -338,7 +345,7 @@ def judge(trial_id, folders, plan, entry, task):
         require(folders, "there is no record of this trial", "missing-record")
         require(len(folders) == 1, "more than one folder claims this trial ID", "duplicate-trial")
         folder = folders[0]
-        require(folder.is_dir() and not folder.is_symlink(), "the trial is not a plain folder")
+        require(is_plain_folder(folder), "the trial is not a plain folder")
         require(folder.name == trial_id, "the folder is not named after its trial ID", "mismatch")
         record = read_record(folder / "trial.json")
         check_trial(record, trial_id, plan, entry, task)
@@ -362,8 +369,10 @@ def judge(trial_id, folders, plan, entry, task):
 def claimed_ids(folder):
     """The trial IDs a folder stands for: its name, and any ID in its records."""
     names = {folder.name}
-    if not folder.is_symlink():
-        for path in (folder / "trial.json", *folder.glob("evaluation-*/evaluation.json")):
+    if is_plain_folder(folder):
+        # A linked evaluation could lead outside the trial, so it says nothing about this folder.
+        evaluations = filter(is_plain_folder, find_evaluations(folder).values())
+        for path in (folder / "trial.json", *(e / "evaluation.json" for e in evaluations)):
             try:
                 names.add(grade.read_json(path)["trialId"])
             except (grade.Unusable, KeyError, TypeError):

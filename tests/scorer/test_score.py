@@ -257,6 +257,26 @@ class Retries(ScoreCase):
                 self.rewrite(f"a1-retry/{name}", lambda value: value.update(trialId="a1"))
                 self.assertBlocked(self.score(), "duplicate-trial")
 
+    def test_retry_evaluation_that_is_not_a_numbered_folder_claims_nothing(self):
+        """Only a real evaluation folder can say whose evidence it holds."""
+        self.plan = make_plan(planned("a1", retries=["a1-retry"]))
+        outside = self.scratch / "outside"
+        outside.mkdir()
+        (outside / "evaluation.json").write_text(json.dumps(make_evaluation(self.plan, "a1")))
+        for name, linked in (("evaluation-2", True), ("evaluation-x", True),
+                             ("evaluation-02", False)):
+            with self.subTest(name):
+                self.reset()
+                self.add("a1", "test-failure")
+                self.add("a1-retry", "passed")
+                path = self.runs / "a1-retry" / name
+                path.symlink_to(outside) if linked else shutil.copytree(outside, path)
+                report = self.score()
+                self.assertEqual((report["status"], report["issues"]), ("complete", []))
+                self.assertEqual(report["conditions"]["baseline"]["score"], 0.0)
+                self.assertEqual([i["code"] for i in report["retryIssues"]],
+                                 ["invalid-evidence"] if name == "evaluation-2" else [])
+
     def test_retry_that_was_not_planned(self):
         self.plan = make_plan(planned("a1"), planned("a2"))
         self.add("a1", "test-failure")
