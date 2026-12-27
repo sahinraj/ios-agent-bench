@@ -265,6 +265,12 @@ def grade(task_path, candidate_path, control_path):
     }
 
 
+def exit_code(verdict):
+    if verdict["outcome"] == "passed":
+        return 0
+    return 1 if verdict["eligible"] else 3
+
+
 def main():
     parser = argparse.ArgumentParser(description="Decide a trial's outcome from structured results.")
     parser.add_argument("task", help="task manifest, from a trusted checkout")
@@ -276,9 +282,7 @@ def main():
     except Unusable as error:
         parser.error(str(error))
     print(json.dumps(verdict, indent=2))
-    if verdict["outcome"] == "passed":
-        return 0
-    return 1 if verdict["eligible"] else 3
+    return exit_code(verdict)
 
 
 if __name__ == "__main__":

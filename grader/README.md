@@ -1,7 +1,8 @@
 # Result validation
 
 `grade.py` decides what one trial's test results mean. It reads files and never builds or
-runs candidate code. It needs Python 3.9 or newer and no packages.
+runs candidate code. `evaluate.py` does the building and testing, then calls it. Both need
+Python 3.9 or newer and no packages.
 
 ```sh
 python3 grader/grade.py TASK_JSON CANDIDATE_RUN CONTROL_RUN
@@ -10,6 +11,38 @@ python3 -m unittest discover -s tests/grader
 
 It prints a JSON verdict. The exit code is 0 for a pass, 1 for a scored failure, 3 when the
 trial has no score, and 2 when the task manifest or command is unusable.
+
+## From a trial to a verdict
+
+On a Mac with the task's simulator runtime, evaluate a trial that [the runner](../runner/README.md)
+ended as `collected`:
+
+```sh
+python3 grader/evaluate.py tasks/list-identity/task.json runs/TRIAL_ID
+```
+
+It applies `candidate.patch` to a new copy of the starter. The result must differ only in
+`editable` files and match the trial's `candidateDigest`. The toolchain must be the one in
+`trial.json`. Otherwise it exits 2 without building anything.
+
+The reference is built and tested first, as the control, and then the candidate. Each gets
+a new checkout and a new iPhone simulator, and both are deleted afterward. Building, starting the
+simulator and testing may take 10 minutes each. The package's module is the one the task's tests
+import with `@testable import`.
+
+Everything is recorded in `runs/TRIAL_ID/evaluation-1/`:
+
+- `control/` and `candidate/` hold the evidence described below, plus tool logs, which can
+  contain local paths.
+- `evaluation.json` is written last. It holds the trial ID, the digests of the candidate, tests
+  and reference, and the `verdict`. A folder without it was stopped early and has no result.
+
+Evaluating again adds `evaluation-2` and keeps the first. Report every evaluation, since a
+later one does not replace a scored one. The exit codes are the same as for `grade.py`.
+
+**This is not a sandbox.** The candidate's code runs as the current user, with network access. It
+could read the reference or change the evidence. Read the patch first, and evaluate only
+candidates you trust until this runs on a disposable machine.
 
 ## Input
 
@@ -70,7 +103,8 @@ assertion, and the command itself exits 0.
 
 On a Mac with Xcode and an iPhone simulator of the version the task names, this grades real results for the reference, the
 starter, a candidate that does not compile and one that exits early. With a second iOS
-runtime installed, it also checks that a trial on the wrong simulator is excluded:
+runtime installed, it also checks that a trial on the wrong simulator is excluded. Then two
+fake agents go from the runner to a verdict:
 
 ```sh
 python3 tests/grader/calibrate.py
