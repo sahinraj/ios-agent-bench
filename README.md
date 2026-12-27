@@ -23,6 +23,7 @@ and [contributor rules](AGENTS.md). Maintained by [Sahin Nisar Raj](https://sahi
 
 Visit the [project website](https://sahinraj.github.io/ios-agent-bench/) or see
 [the benchmark protocol](docs/PROTOCOL.md) for planned tasks, scoring and release criteria.
+[Pilot scoring](scorer/README.md) explains how recorded trials become a report.
 
 ## Website deployment
 
