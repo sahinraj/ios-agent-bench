@@ -2,12 +2,12 @@
 
     python3 tests/grader/calibrate.py
 
-Builds the reference, the broken starter, a candidate that does not compile and one
-that exits early. The reference run is the control for all of them. If another iOS
+A fake agent submits the reference solution, which goes from the trial runner to a
+verdict. The control from that evaluation then serves the broken starter, a candidate
+that does not compile and one that exits early. Every run starts a new simulator, which
+takes minutes on a hosted Mac, so nothing is run twice. If another iOS
 simulator is installed, the reference runs there too: that trial must be excluded, and
 swapping in the report from the right simulator must make it invalid.
-
-Then two fake agents go the whole way, from the trial runner to a verdict.
 """
 import json
 import pathlib
@@ -24,7 +24,7 @@ import evaluate  # noqa: E402
 import grade  # noqa: E402  (evaluate adds runner/ to the path)
 import trial  # noqa: E402
 
-LABEL = "calibration"
+CONFIG = json.loads((ROOT / "tests/runner/config.json").read_text())
 
 
 def other_runtime(wanted):
@@ -36,17 +36,13 @@ def other_runtime(wanted):
     return max(others, key=grade.release, default=None)
 
 
-def end_to_end(name, agent, scratch, expected):
-    """Run a fake agent on a task, evaluate its export and check the verdict."""
-    manifest = ROOT / "tasks" / name / "task.json"
-    config = json.loads((ROOT / "tests/runner/config.json").read_text())
-    record = trial.run_trial(manifest, config, agent, scratch / "runs", trial_id=name)
+def end_to_end(scratch):
+    """Have a fake agent submit the reference, and return the folder of its evaluation."""
+    record = trial.run_trial(MANIFEST, CONFIG, ["cp", str(TASK / "reference/Selection.swift"),
+                                                "starter/"], scratch / "runs", trial_id="t1")
     if record["status"] != "collected":
-        print(f"BAD {name}, runner to grader: the trial ended as {record['stopReason']}")
-        return False
-    folder = evaluate.evaluate(manifest, scratch / "runs" / name)
-    verdict = json.loads((folder / "evaluation.json").read_text())["verdict"]
-    return report(f"{name}, runner to grader", verdict, expected)
+        sys.exit(f"The trial ended as {record['stopReason']}")
+    return evaluate.evaluate(MANIFEST, scratch / "runs/t1")
 
 
 def report(name, verdict, expected):
@@ -69,7 +65,7 @@ def main():
 
     def record(folder, source, environment):
         evaluate.record_run(folder, manifest, {"Selection.swift": source.encode()}, tests,
-                            LABEL, environment)
+                            CONFIG["environmentId"], environment)
         return folder
 
     reference = (TASK / "reference/Selection.swift").read_text()
@@ -77,17 +73,20 @@ def main():
     early_exit = "import Foundation\n" + starter.replace("self.rows = rows", "exit(0)")
     assert "exit(0)" in early_exit
     candidates = {
-        "reference": (reference, {"passed"}),
         "starter": (starter, {"test-failure"}),
         "does-not-compile": (starter + '\nlet broken: Int = "text"\n', {"build-failure"}),
         "exits-early": (early_exit, {"test-failure", "invalid"}),
     }
     with tempfile.TemporaryDirectory() as scratch:
         scratch = pathlib.Path(scratch)
+        evaluation = end_to_end(scratch)
+        control = evaluation / "control"
+        verdict = json.loads((evaluation / "evaluation.json").read_text())["verdict"]
+        correct = [report("runner to grader", verdict, {"passed"})]
         runs = {name: record(scratch / name, source, environment)
                 for name, (source, _) in candidates.items()}
-        correct = [report(name, grade.grade(MANIFEST, runs[name], runs["reference"]), expected)
-                   for name, (_, expected) in candidates.items()]
+        correct += [report(name, grade.grade(MANIFEST, runs[name], control), expected)
+                    for name, (_, expected) in candidates.items()]
         other = other_runtime(manifest["simulatorRuntime"])
         if other:
             print("Unsupported simulator:", other)
@@ -96,16 +95,11 @@ def main():
                                   {"infrastructure-failure"}))
             contradictory = scratch / "contradictory"
             shutil.copytree(wrong, contradictory)
-            shutil.copy(runs["reference"] / "results.json", contradictory)
+            shutil.copy(control / "results.json", contradictory)
             correct.append(report("contradictory-simulator",
                                   grade.grade(MANIFEST, contradictory, wrong), {"invalid"}))
         else:
             print("Skipped the unsupported simulator checks: no other iOS runtime is installed")
-        # One agent changes nothing. The other copies in the reference solution.
-        correct.append(end_to_end("list-identity", ["true"], scratch, {"test-failure"}))
-        solution = ROOT / "tasks/search-cancellation/reference/SearchModel.swift"
-        correct.append(end_to_end("search-cancellation", ["cp", str(solution), "starter/"],
-                                  scratch, {"passed"}))
     return int(not all(correct))
 
 

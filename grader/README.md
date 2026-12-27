@@ -101,10 +101,11 @@ assertion, and the command itself exits 0.
 
 ## Calibration
 
-On a Mac with Xcode and an iPhone simulator of the version the task names, this grades real results for the reference, the
-starter, a candidate that does not compile and one that exits early. With a second iOS
-runtime installed, it also checks that a trial on the wrong simulator is excluded. Then two
-fake agents go from the runner to a verdict:
+On a Mac with the simulator runtime the task names, a fake agent's trial goes from the runner to
+a verdict. Then the starter, a candidate that does not compile and one that exits early are graded
+from real results. With a second iOS runtime installed, it also checks that a trial on the wrong
+simulator is excluded. Each run starts a new simulator, so allow about 5 minutes per run on a
+hosted Mac:
 
 ```sh
 python3 tests/grader/calibrate.py
