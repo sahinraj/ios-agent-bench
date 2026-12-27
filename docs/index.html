@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>iOS Agent Bench — Reproducible iOS Coding-Agent Benchmarks</title>
+  <meta name="description" content="An open benchmark with executable Swift and iOS Simulator tests, clean-room grading rules, and an offline trial runner for coding agents working on iOS projects.">
+  <meta name="theme-color" content="#0b0f17">
+  <meta property="og:title" content="iOS Agent Bench">
+  <meta property="og:description" content="Reproducible iOS coding-agent benchmarks with executable Swift and simulator tests. Maintained by Sahin Nisar Raj.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://sahinraj.github.io/ios-agent-bench/">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="canonical" href="https://sahinraj.github.io/ios-agent-bench/">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('iab-theme');
+        if (saved === 'light' || saved === 'dark') {
+          document.documentElement.setAttribute('data-theme', saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="#top" aria-label="iOS Agent Bench home">
+        <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <rect width="64" height="64" rx="14" fill="#141c2b"/>
+          <rect x="1.5" y="1.5" width="61" height="61" rx="12.5" stroke="#2c3a52" stroke-width="3"/>
+          <path d="M18 22H34" stroke="#4DA3FF" stroke-width="4" stroke-linecap="round"/>
+          <path d="M18 32H46" stroke="#8E9AB0" stroke-width="4" stroke-linecap="round"/>
+          <path d="M18 42H28" stroke="#38D39F" stroke-width="4" stroke-linecap="round"/>
+          <path d="M35 42L39.5 46.5L47.5 37.5" stroke="#38D39F" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>iOS Agent Bench</span>
+      </a>
+
+      <nav class="nav-links" id="nav-links" aria-label="Main navigation">
+        <a href="#tasks">Tasks</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#reproduce">Reproduce</a>
+        <a href="#protocol">Protocol</a>
+        <a href="https://github.com/sahinraj/ios-agent-bench" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+
+      <div class="nav-actions">
+        <a class="nav-author" href="https://sahinraj.com" target="_blank" rel="noopener noreferrer">sahinraj.com</a>
+        <button class="icon-btn" type="button" id="theme-toggle" aria-label="Toggle color theme" title="Toggle theme">
+          <svg class="theme-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg class="theme-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+        <button class="icon-btn menu-btn" type="button" id="menu-toggle" aria-label="Toggle menu" aria-expanded="false" aria-controls="nav-links">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Open Benchmark · Protocol 0.1 Draft · MIT License</p>
+          <h1>Reproducible benchmarks for iOS coding agents.</h1>
+          <p class="lead">
+            Executable Swift and iOS Simulator tasks, versioned manifests, an offline trial runner,
+            and structured result grading built to verify behavior—not just whether code compiles.
+            Public calibration tasks carry no held-out performance claim.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#tasks">Explore tasks</a>
+            <a class="btn btn-secondary" href="https://github.com/sahinraj/ios-agent-bench" target="_blank" rel="noopener noreferrer">View on GitHub</a>
+          </div>
+          <div class="hero-meta">
+            <span>Maintained by <a href="https://sahinraj.com" target="_blank" rel="noopener noreferrer">Sahin Nisar Raj</a></span>
+            <span>Xcode 26+ · Swift 6 · Python 3.9+</span>
+          </div>
+        </div>
+
+        <div class="console-card" role="region" aria-label="Calibration pipeline preview">
+          <div class="console-top">
+            <span class="console-title">
+              <span class="console-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+              scripts/calibrate --simulator
+            </span>
+            <span class="log-muted mono" style="font-size:0.71rem;">list-identity · rev 1</span>
+          </div>
+          <div class="stage-tabs" role="tablist" aria-label="Calibration phases">
+            <button class="stage-tab" type="button" role="tab" id="tab-red" data-stage="red" aria-selected="true" aria-controls="calibration-panel">
+              <span class="stage-dot red" aria-hidden="true"></span>01 Starter (Red)
+            </button>
+            <button class="stage-tab" type="button" role="tab" id="tab-green" data-stage="green" aria-selected="false" aria-controls="calibration-panel">
+              <span class="stage-dot green" aria-hidden="true"></span>02 Reference (Green)
+            </button>
+            <button class="stage-tab" type="button" role="tab" id="tab-sim" data-stage="sim" aria-selected="false" aria-controls="calibration-panel">
+              <span class="stage-dot blue" aria-hidden="true"></span>03 Simulator
+            </button>
+          </div>
+          <div class="console-body" id="calibration-panel" role="tabpanel" aria-labelledby="tab-red">
+            <pre class="log-lines" id="calibration-log"></pre>
+            <div class="console-verdict">
+              <span id="calibration-caption" class="log-muted"></span>
+              <span id="calibration-badge" class="verdict-badge fail">RED CONFIRMED</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="metrics-strip" aria-label="Repository overview">
+      <div class="container metrics-grid">
+        <div class="metric">
+          <span class="metric-value">2</span>
+          <span class="metric-label">Public tasks landed (<code>list-identity</code> &amp; <code>search-cancellation</code>)</span>
+        </div>
+        <div class="metric">
+          <span class="metric-value">10</span>
+          <span class="metric-label">Proposed benchmark tasks defined in Protocol 0.1</span>
+        </div>
+        <div class="metric">
+          <span class="metric-value">6</span>
+          <span class="metric-label">Distinct grader outcomes separating defects from infra</span>
+        </div>
+        <div class="metric">
+          <span class="metric-value">0</span>
+          <span class="metric-label">Third-party runtime packages required by validator, runner, or grader</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="tasks" class="section" data-reveal>
+      <div class="container">
+        <div class="section-header">
+          <p class="eyebrow">Public Tasks &amp; Interactive Lab</p>
+          <h2>Built around real iOS failure modes.</h2>
+          <p>
+            Every task pairs a compiling starter bug, a minimal reference fix, a SHA-256 starter digest,
+            an explicit editable-file allowlist, and executable unit tests. Browse both public tasks below,
+            then test their failure modes interactively.
+          </p>
+        </div>
+
+        <div class="task-shell">
+          <div class="task-selector" role="tablist" aria-label="Public tasks">
+            <button class="task-pill" type="button" role="tab" id="task-tab-list" data-task="list-identity" aria-selected="true" aria-controls="task-panel">
+              <span class="task-pill-meta"><span>TASK 001 · CALIBRATION</span><span>EASY · 3 TESTS</span></span>
+              <span class="task-pill-title">list-identity — Keep selection through a reorder</span>
+            </button>
+            <button class="task-pill" type="button" role="tab" id="task-tab-search" data-task="search-cancellation" aria-selected="false" aria-controls="task-panel">
+              <span class="task-pill-meta"><span>TASK 002 · PRACTICE</span><span>MEDIUM · 14 TESTS</span></span>
+              <span class="task-pill-title">search-cancellation — Guard against stale responses</span>
+            </button>
+          </div>
+
+          <div class="task-panel" id="task-panel" role="tabpanel" aria-labelledby="task-tab-list">
+            <div class="task-info">
+              <p id="task-summary"></p>
+
+              <div class="meta-list" id="task-meta"></div>
+
+              <div class="test-list-wrap">
+                <div class="test-list-header">
+                  <span>Required tests</span>
+                  <span id="task-test-count"></span>
+                </div>
+                <ul class="test-list" id="task-tests"></ul>
+              </div>
+
+              <div class="wrong-fix-note" id="task-notes"></div>
+            </div>
+
+            <div class="code-pane">
+              <div class="code-toolbar">
+                <div class="code-tabs" role="tablist" aria-label="Task source view">
+                  <button class="code-tab" type="button" role="tab" data-view="starter" aria-selected="true">Starter (buggy)</button>
+                  <button class="code-tab" type="button" role="tab" data-view="reference" aria-selected="false">Reference (fixed)</button>
+                  <button class="code-tab" type="button" role="tab" data-view="manifest" aria-selected="false">task.json</button>
+                </div>
+                <div style="display:flex;align-items:center;gap:0.65rem;">
+                  <span class="code-filename" id="task-filename"></span>
+                  <button class="copy-btn" type="button" id="copy-task-code">Copy</button>
+                </div>
+              </div>
+              <div class="code-scroll">
+                <pre><code id="task-code"></code></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="lab-card" aria-label="Interactive failure mode simulator">
+          <div class="lab-header">
+            <div>
+              <h3>Interactive failure-mode simulator</h3>
+              <p>Synthetic in-browser model comparing the buggy starter against the reference fix.</p>
+            </div>
+            <div class="segmented" role="tablist" aria-label="Simulator mode">
+              <button type="button" role="tab" id="sim-tab-identity" data-sim="identity" aria-selected="true">list-identity</button>
+              <button type="button" role="tab" id="sim-tab-search" data-sim="search" aria-selected="false">search-cancellation</button>
+            </div>
+          </div>
+
+          <div class="lab-body" id="sim-identity-pane">
+            <div class="lab-controls">
+              <button class="btn btn-secondary btn-sm" type="button" id="id-prepend">Prepend duplicate “Draft”</button>
+              <button class="btn btn-secondary btn-sm" type="button" id="id-reverse">Reverse rows</button>
+              <button class="btn btn-secondary btn-sm" type="button" id="id-delete">Remove selected item</button>
+              <button class="btn btn-secondary btn-sm" type="button" id="id-reset">Reset</button>
+            </div>
+            <div class="sim-columns">
+              <div class="sim-pane">
+                <div class="sim-pane-head">
+                  <strong>Starter (position-based)</strong>
+                  <span class="verdict-badge fail">Buggy</span>
+                </div>
+                <div class="row-list" id="sim-starter-rows"></div>
+                <div class="sim-status" id="sim-starter-status"></div>
+              </div>
+              <div class="sim-pane">
+                <div class="sim-pane-head">
+                  <strong>Reference (ID-based)</strong>
+                  <span class="verdict-badge pass">Expected</span>
+                </div>
+                <div class="row-list" id="sim-ref-rows"></div>
+                <div class="sim-status" id="sim-ref-status"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="lab-body" id="sim-search-pane" hidden>
+            <div class="lab-controls">
+              <button class="btn btn-secondary btn-sm" type="button" id="sr-run-race">Run race: slow “ab” → fast “abc”</button>
+              <button class="btn btn-secondary btn-sm" type="button" id="sr-run-clear">Run race: slow “ab” → clear “”</button>
+              <button class="btn btn-secondary btn-sm" type="button" id="sr-run-error">Run race: late error after “abc”</button>
+              <button class="btn btn-secondary btn-sm" type="button" id="sr-reset">Reset</button>
+            </div>
+            <div class="sim-columns">
+              <div class="sim-pane">
+                <div class="sim-pane-head">
+                  <strong>Starter (unchecked async write)</strong>
+                  <span class="verdict-badge fail">Stale overwrite</span>
+                </div>
+                <div class="search-state-box" id="sr-starter-state">state = .idle</div>
+                <pre class="search-log" id="sr-starter-log">Trigger a race above to observe request resolution order.</pre>
+              </div>
+              <div class="sim-pane">
+                <div class="sim-pane-head">
+                  <strong>Reference (generation guard + cancel)</strong>
+                  <span class="verdict-badge pass">Isolated</span>
+                </div>
+                <div class="search-state-box" id="sr-ref-state">state = .idle</div>
+                <pre class="search-log" id="sr-ref-log">Trigger a race above to observe request resolution order.</pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture" class="section" data-reveal>
+      <div class="container">
+        <div class="section-header">
+          <p class="eyebrow">Verification Architecture</p>
+          <h2>Three isolated stages. Zero self-grading.</h2>
+          <p>
+            The schema validator, offline trial runner, and result grader stay deliberately decoupled.
+            A candidate never receives the grader, reference solution, or task manifest.
+          </p>
+        </div>
+
+        <div class="diagram-frame">
+          <svg viewBox="0 0 920 210" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Three-stage pipeline: schema validator, offline trial runner, and result grader">
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="currentColor" opacity="0.55"/>
+              </marker>
+            </defs>
+
+            <!-- Stage 1 -->
+            <rect x="16" y="24" width="256" height="162" rx="14" fill="var(--surface)" stroke="var(--line-strong)" stroke-width="1.2"/>
+            <text x="38" y="54" fill="var(--accent)" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" letter-spacing="0.08em">01 · SCHEMA</text>
+            <text x="38" y="80" fill="var(--ink)" font-family="Inter, sans-serif" font-size="17" font-weight="600">schema/validate.py</text>
+            <text x="38" y="106" fill="var(--ink-secondary)" font-family="Inter, sans-serif" font-size="12.5">Validates task.json v1 contract,</text>
+            <text x="38" y="124" fill="var(--ink-secondary)" font-family="Inter, sans-serif" font-size="12.5">budgets, editable paths, and</text>
+            <text x="38" y="142" fill="var(--ink-secondary)" font-family="Inter, sans-serif" font-size="12.5">required test declarations.</text>
+            <rect x="38" y="156" width="150" height="20" rx="4" fill="var(--accent-soft)"/>
+            <text x="48" y="170" fill="var(--accent)" font-family="JetBrains Mono, monospace" font-size="10.5">starterDigest: sha256</text>
+
+            <!-- Arrow 1 -->
+            <line x1="274" y1="105" x2="326" y2="105" stroke="var(--ink-muted)" stroke-width="1.6" marker-end="url(#arrow)"/>
+            <text x="300" y="94" text-anchor="middle" fill="var(--ink-muted)" font-family="JetBrains Mono, monospace" font-size="9.5">PROMPT +</text>
+            <text x="300" y="122" text-anchor="middle" fill="var(--ink-muted)" font-family="JetBrains Mono, monospace" font-size="9.5">starter/</text>
+
+            <!-- Stage 2 -->
+            <rect x="332" y="24" width="256" height="162" rx="14" fill="var(--surface)" stroke="var(--line-strong)" stroke-width="1.2"/>
+            <text x="354" y="54" fill="var(--warn)" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" letter-spacing="0.08em">02 · RUNNER</text>
+            <text x="354" y="80" fill="var(--ink)" font-family="Inter, sans-serif" font-size="17" font-weight="600">runner/trial.py</text>
+            <text x="354" y="106" fill="var(--ink-secondary)" font-family="Inter, sans-serif" font-size="12.5">Exports prompt + starter only.</text>
+            <text x="354" y="124" fill="var(--ink-secondary)" font-family="Inter, sans-serif" font-size="12.5">Enforces wall/token limits, kills</text>
+            <text x="354" y="142" fill="var(--ink-secondary)" font-family="Inter, sans-serif" font-size="12.5">process groups, diffs allowlist.</text>
+            <rect x="354" y="156" width="182" height="20" rx="4" fill="var(--warn-soft)"/>
+            <text x="364" y="170" fill="var(--warn)" font-family="JetBrains Mono, monospace" font-size="10.5">candidate.patch · trial.json</text>
+
+            <!-- Arrow 2 -->
+            <line x1="590" y1="105" x2="642" y2="105" stroke="var(--ink-muted)" stroke-width="1.6" marker-end="url(#arrow)"/>
+            <text x="616" y="94" text-anchor="middle" fill="var(--ink-muted)" font-family="JetBrains Mono, monospace" font-size="9.5">xcresult</text>
+            <text x="616" y="122" text-anchor="middle" fill="var(--ink-muted)" font-family="JetBrains Mono, monospace" font-size="9.5">+ control</text>
+
+            <!-- Stage 3 -->
+            <rect x="648" y="24" width="256" height="162" rx="14" fill="var(--surface)" stroke="var(--line-strong)" stroke-width="1.2"/>
+            <text x="670" y="54" fill="var(--pass)" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" letter-spacing="0.08em">03 · GRADER</text>
+            <text x="670" y="80" fill="var(--ink)" font-family="Inter, sans-serif" font-size="17" font-weight="600">grader/grade.py</text>
+            <text x="670" y="106" fill="var(--ink-secondary)" font-family="Inter, sans-serif" font-size="12.5">Pure file reader — never compiles</text>
+            <text x="670" y="124" fill="var(--ink-secondary)" font-family="Inter, sans-serif" font-size="12.5">candidate code. Verifies every</text>
+            <text x="670" y="142" fill="var(--ink-secondary)" font-family="Inter, sans-serif" font-size="12.5">required test ID vs control run.</text>
+            <rect x="670" y="156" width="144" height="20" rx="4" fill="var(--pass-soft)"/>
+            <text x="680" y="170" fill="var(--pass)" font-family="JetBrains Mono, monospace" font-size="10.5">JSON verdict (0/1/3)</text>
+          </svg>
+        </div>
+
+        <div class="arch-notes">
+          <div class="note-card">
+            <span class="note-kicker">runner/trial.py</span>
+            <h3>Allowlist-only patch capture</h3>
+            <p>
+              Records cumulative token and cost reports, discards untrusted stderr, and flags any
+              deleted, executable, symlinked, oversized (&gt;1 MiB), or out-of-scope file as a violation.
+              Not yet an OS sandbox—run only with trusted agents until inside disposable workers.
+            </p>
+          </div>
+          <div class="note-card">
+            <span class="note-kicker">grader/grade.py</span>
+            <h3>Control-paired evaluation</h3>
+            <p>
+              Every candidate run is compared against a reference control run built on the same machine.
+              Failure messages are stripped from verdicts so local paths cannot leak into reports.
+            </p>
+          </div>
+          <div class="note-card">
+            <span class="note-kicker">scripts/hygiene.py</span>
+            <h3>Strict repository hygiene</h3>
+            <p>
+              Rejects binary payloads, symlinks, files over 1 MiB, private keys, tokens,
+              <code>.xcresult</code> bundles, <code>.sqlite</code> stores, and local <code>runs/</code> directories on every commit and PR.
+            </p>
+          </div>
+        </div>
+
+        <div class="callout" role="note">
+          <div class="callout-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 9v4M12 17h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+            </svg>
+          </div>
+          <div>
+            <h3>Why xUnit output is rejected</h3>
+            <p>
+              With Swift 6.4.4 on Linux, <code>swift test --parallel --xunit-output</code> reports a skipped test
+              as passed—and reports three passes when a candidate calls <code>exit(0)</code> before any assertion,
+              with exit code <code>0</code>. Official verdicts require structured JSON exported via
+              <code>xcrun xcresulttool get test-results tests</code>.
+            </p>
+          </div>
+        </div>
+
+        <div style="margin-top:2.75rem;">
+          <p class="eyebrow">Grader Verdict Taxonomy</p>
+          <p style="margin:-0.5rem 0 0;color:var(--ink-secondary);font-size:0.95rem;">
+            Select an outcome from <code>grader/README.md</code> to inspect eligibility and exit code semantics.
+          </p>
+          <div class="outcome-grid" id="outcome-grid" role="tablist" aria-label="Grader outcomes"></div>
+          <div class="outcome-detail" id="outcome-detail" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="reproduce" class="section" data-reveal>
+      <div class="container">
+        <div class="section-header">
+          <p class="eyebrow">Reproduce Locally</p>
+          <h2>Verify every layer from a reviewed checkout.</h2>
+          <p>
+            Host and simulator calibration requires macOS with Xcode 26 or newer and an installed iPhone
+            simulator. The schema, runner, grader, and hygiene suites run offline with Python 3.9+.
+          </p>
+        </div>
+
+        <div class="command-grid">
+          <div class="cmd-card">
+            <div class="cmd-card-head">
+              <div>
+                <h3>Calibration (macOS + iOS Simulator)</h3>
+                <span>Expect red starter, then 3/3 macOS &amp; 3/3 simulator</span>
+              </div>
+              <button class="copy-btn" type="button" data-copy="cmd-calibrate">Copy</button>
+            </div>
+            <div class="cmd-box"><code id="cmd-calibrate"><span class="prompt">$</span>export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+<span class="prompt">$</span>scripts/calibrate --simulator</code></div>
+          </div>
+
+          <div class="cmd-card">
+            <div class="cmd-card-head">
+              <div>
+                <h3>Offline unit suites</h3>
+                <span>Grader, runner, and manifest validator</span>
+              </div>
+              <button class="copy-btn" type="button" data-copy="cmd-unit">Copy</button>
+            </div>
+            <div class="cmd-box"><code id="cmd-unit"><span class="prompt">$</span>python3 -m unittest discover -s tests/grader
+<span class="prompt">$</span>python3 -m unittest discover -s tests/runner
+<span class="prompt">$</span>python3 -m unittest discover -s tests/schema</code></div>
+          </div>
+
+          <div class="cmd-card">
+            <div class="cmd-card-head">
+              <div>
+                <h3>Repository hygiene check</h3>
+                <span>Blocks secrets, binaries, and sensitive paths</span>
+              </div>
+              <button class="copy-btn" type="button" data-copy="cmd-hygiene">Copy</button>
+            </div>
+            <div class="cmd-box"><code id="cmd-hygiene"><span class="prompt">$</span>python3 scripts/hygiene.py</code></div>
+          </div>
+
+          <div class="cmd-card">
+            <div class="cmd-card-head">
+              <div>
+                <h3>Grade a recorded trial</h3>
+                <span>Exit 0 pass · 1 scored fail · 3 no score · 2 bad input</span>
+              </div>
+              <button class="copy-btn" type="button" data-copy="cmd-grade">Copy</button>
+            </div>
+            <div class="cmd-box"><code id="cmd-grade"><span class="prompt">$</span>python3 grader/grade.py \
+  tasks/list-identity/task.json \
+  CANDIDATE_RUN CONTROL_RUN</code></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="protocol" class="section" data-reveal>
+      <div class="container">
+        <div class="section-header">
+          <p class="eyebrow">Protocol 0.1 Draft</p>
+          <h2>The ten-task suite and paired pilot design.</h2>
+          <p>
+            Public tasks validate the harness and serve as practice material. Generalization claims
+            are reserved for independently reproduced evaluations on held-out tasks.
+          </p>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Task</th>
+                <th>Status</th>
+                <th>Observable condition</th>
+                <th>Wrong fix the grader must detect</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>List identity</td>
+                <td><span class="status-tag live">Calibration 001</span></td>
+                <td>Selection follows stable ID through inserts and deletion</td>
+                <td>Position or title matching</td>
+              </tr>
+              <tr>
+                <td>Search cancellation</td>
+                <td><span class="status-tag practice">Practice 002</span></td>
+                <td>Older delayed results cannot overwrite the newest query</td>
+                <td>Cancel a task but still publish a stale value</td>
+              </tr>
+              <tr>
+                <td>SwiftData upgrade</td>
+                <td><span class="status-tag planned">Planned</span></td>
+                <td>Seeded older store preserves relationships through a skipped release</td>
+                <td>Delete and recreate store</td>
+              </tr>
+              <tr>
+                <td>Actor isolation</td>
+                <td><span class="status-tag planned">Planned</span></td>
+                <td>Concurrent edits persist without dropped updates under Swift 6 checks</td>
+                <td>Disable concurrency diagnostics</td>
+              </tr>
+              <tr>
+                <td>Navigation</td>
+                <td><span class="status-tag planned">Planned</span></td>
+                <td>Deep link and back navigation work after relaunch</td>
+                <td>Always show the target regardless of route</td>
+              </tr>
+              <tr>
+                <td>Accessibility</td>
+                <td><span class="status-tag planned">Planned</span></td>
+                <td>UI test finds the right actionable element at large Dynamic Type</td>
+                <td>Add a label to an unrelated view</td>
+              </tr>
+              <tr>
+                <td>Offline sync</td>
+                <td><span class="status-tag planned">Planned</span></td>
+                <td>Two retries of one operation produce a single committed effect</td>
+                <td>Suppress all retries, including pre-commit failures</td>
+              </tr>
+              <tr>
+                <td>Localization</td>
+                <td><span class="status-tag planned">Planned</span></td>
+                <td>Dates and plural quantities work across fixed locales and time zones</td>
+                <td>Hard-code a single language or date</td>
+              </tr>
+              <tr>
+                <td>App Intent</td>
+                <td><span class="status-tag planned">Planned</span></td>
+                <td>Synthetic entity resolves and a canceled action leaves state intact</td>
+                <td>Always return a successful response</td>
+              </tr>
+              <tr>
+                <td>Stream recovery</td>
+                <td><span class="status-tag planned">Planned</span></td>
+                <td>Partial generation followed by failure preserves user input</td>
+                <td>Save incomplete output as final</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="pilot-strip" aria-label="First pilot protocol summary">
+          <div>
+            <strong>5 × 2 × 3 = 30</strong>
+            <span>Planned pilot: 5 tasks, 2 conditions, 3 fresh attempts with randomized order.</span>
+          </div>
+          <div>
+            <strong>900s / 30k</strong>
+            <span>Example ceiling per trial; wall and token caps are recorded before running.</span>
+          </div>
+          <div>
+            <strong>10× repeat</strong>
+            <span>Fresh-workspace repeatability check required for every qualified task.</span>
+          </div>
+          <div>
+            <strong>No best-of-3</strong>
+            <span>Failed attempts and violations stay in the denominator; never erased by retries.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" data-reveal>
+      <div class="container">
+        <div class="section-header" style="margin-bottom:1.75rem;">
+          <p class="eyebrow">Related Projects</p>
+          <h2>Part of an open-source iOS engineering suite.</h2>
+        </div>
+
+        <div class="ecosystem-grid">
+          <a class="eco-card" href="https://sahinraj.github.io/swiftdata-upgrade-tester/" target="_blank" rel="noopener noreferrer">
+            <span class="eco-kicker">Companion tool</span>
+            <strong>SwiftData Upgrade Tester</strong>
+            <p>Test SwiftData migrations on disposable copies of synthetic stores and verify preserved relationships.</p>
+            <span class="eco-arrow">Visit site →</span>
+          </a>
+          <a class="eco-card" href="https://sahinraj.github.io/ios-agent-playbook/" target="_blank" rel="noopener noreferrer">
+            <span class="eco-kicker">Workflow</span>
+            <strong>iOS Agent Playbook</strong>
+            <p>Planning, slicing, and verification process for coding agents working in Swift, SwiftUI, and SwiftData.</p>
+            <span class="eco-arrow">Visit site →</span>
+          </a>
+          <a class="eco-card" href="https://sahinraj.github.io/ios-swift-master-copilot/" target="_blank" rel="noopener noreferrer">
+            <span class="eco-kicker">Skills &amp; guidance</span>
+            <strong>iOS Swift Master</strong>
+            <p>Focused Swift, SwiftUI, and SwiftData skills for GitHub Copilot, Copilot for Xcode, and Claude Code.</p>
+            <span class="eco-arrow">Visit site →</span>
+          </a>
+          <a class="eco-card" href="https://sahinraj.com" target="_blank" rel="noopener noreferrer">
+            <span class="eco-kicker">Author</span>
+            <strong>sahinraj.com</strong>
+            <p>Portfolio, App Store apps, case studies, and writing by Sahin Nisar Raj — iOS engineer &amp; technical delivery manager.</p>
+            <span class="eco-arrow">Visit sahinraj.com →</span>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-inner">
+        <div class="footer-brand">
+          <strong>iOS Agent Bench</strong>
+          <p>
+            Open benchmark under active development for coding agents working on iOS projects.
+            Synthetic examples only; public calibration tasks carry no held-out performance claim.
+          </p>
+        </div>
+        <div class="footer-links" aria-label="Footer links">
+          <a href="https://sahinraj.com" target="_blank" rel="noopener noreferrer">sahinraj.com</a>
+          <a href="https://github.com/sahinraj/ios-agent-bench" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/sahinraj/ios-agent-bench/blob/main/docs/PROTOCOL.md" target="_blank" rel="noopener noreferrer">Protocol</a>
+          <a href="https://github.com/sahinraj/ios-agent-bench/blob/main/AGENTS.md" target="_blank" rel="noopener noreferrer">Contributor rules</a>
+          <a href="https://github.com/sahinraj/ios-agent-bench/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security</a>
+          <a href="https://github.com/sahinraj/ios-agent-bench/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>Maintained by <a class="text-link" href="https://sahinraj.com" target="_blank" rel="noopener noreferrer">Sahin Nisar Raj</a></span>
+        <span>MIT Licensed · Public calibration &amp; practice suite</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

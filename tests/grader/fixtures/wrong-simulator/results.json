@@ -1,0 +1,59 @@
+{
+  "devices": [
+    {
+      "deviceName": "iPhone",
+      "osVersion": "26.5",
+      "platform": "iOS Simulator"
+    }
+  ],
+  "testPlanConfigurations": [
+    {
+      "configurationId": "1",
+      "configurationName": "Default"
+    }
+  ],
+  "testNodes": [
+    {
+      "name": "Calibration",
+      "nodeType": "Test Plan",
+      "result": "Passed",
+      "children": [
+        {
+          "name": "CalibrationTests",
+          "nodeType": "Unit test bundle",
+          "result": "Passed",
+          "children": [
+            {
+              "name": "SelectionTests",
+              "nodeType": "Test Suite",
+              "result": "Passed",
+              "children": [
+                {
+                  "name": "testDeletionAndReinsertion()",
+                  "nodeType": "Test Case",
+                  "nodeIdentifier": "SelectionTests/testDeletionAndReinsertion()",
+                  "duration": "0.01s",
+                  "result": "Passed"
+                },
+                {
+                  "name": "testInsertAndInvalidIndices()",
+                  "nodeType": "Test Case",
+                  "nodeIdentifier": "SelectionTests/testInsertAndInvalidIndices()",
+                  "duration": "0.01s",
+                  "result": "Passed"
+                },
+                {
+                  "name": "testReorder()",
+                  "nodeType": "Test Case",
+                  "nodeIdentifier": "SelectionTests/testReorder()",
+                  "duration": "0.01s",
+                  "result": "Passed"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

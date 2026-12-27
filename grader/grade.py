@@ -13,15 +13,23 @@ import pathlib
 import re
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "schema"))
+
+import validate  # noqa: E402
+
 TEST_ID = re.compile(r"[A-Za-z_][A-Za-z0-9_]*/[A-Za-z_][A-Za-z0-9_]*")
 STATUSES = ("tests-finished", "build-failed", "timed-out", "infrastructure-error")
-RUN_FIELDS = {"schemaVersion", "taskId", "taskRevision", "environmentId", "status", "exitCode"}
+RUN_FIELDS = {"schemaVersion", "taskId", "taskRevision", "environmentId", "environment",
+              "status", "exitCode"}
+ENVIRONMENT_FIELDS = {"xcodeBuild", "sdkVersion", "runtimeVersion", "runtimeBuild",
+                      "swiftVersion", "architecture"}
+VERSION = re.compile(r"[0-9]+(\.[0-9]+){1,2}")
 # How a run that produced a definite, unsuccessful result counts against a candidate.
 FAILURES = {"build-failed": "build-failure", "timed-out": "timeout"}
 
 
 class Unusable(Exception):
-    """Evidence or task metadata that cannot support any verdict."""
+    """Evidence or a task manifest that cannot support any verdict."""
 
 
 def unique_fields(pairs):
@@ -51,31 +59,59 @@ def is_integer(value):
 
 
 def read_task(path):
-    task = read_json(pathlib.Path(path))
-    if not isinstance(task, dict):
-        raise Unusable("task manifest must be an object")
-    if not isinstance(task.get("id"), str) or not is_integer(task.get("revision")):
-        raise Unusable("task manifest needs an id and an integer revision")
-    tests = task.get("requiredTests")
-    if (not isinstance(tests, list) or not tests
-            or not all(isinstance(t, str) and TEST_ID.fullmatch(t) for t in tests)
-            or len(set(tests)) != len(tests)):
-        raise Unusable("requiredTests must list unique Suite/testName IDs")
+    task, errors = validate.inspect(path)
+    if errors:
+        raise Unusable("; ".join(errors))
     return task
+
+
+def release(version):
+    """Major and minor numbers. Tasks do not name patch releases."""
+    return tuple(int(part) for part in version.split(".")[:2])
+
+
+def is_version(value):
+    return isinstance(value, str) and VERSION.fullmatch(value) is not None
+
+
+def check_environment(environment):
+    if not isinstance(environment, dict) or set(environment) != ENVIRONMENT_FIELDS:
+        raise Unusable("run.json environment must have exactly these fields: "
+                       + ", ".join(sorted(ENVIRONMENT_FIELDS)))
+    if not all(isinstance(value, str) and value.strip() for value in environment.values()):
+        raise Unusable("run.json environment values must be non-empty strings")
+    if not all(is_version(environment[name]) for name in ("sdkVersion", "runtimeVersion")):
+        raise Unusable("run.json environment needs versions such as 26.2")
+
+
+def environment_problems(environment, task):
+    """Say why results from this environment do not count for the task."""
+    sdk, runtime = environment["sdkVersion"], environment["runtimeVersion"]
+    problems = []
+    if release(sdk) < release(task["minimumSDK"]):
+        problems.append(f"SDK {sdk} is older than the task's minimum, {task['minimumSDK']}")
+    if release(runtime) != release(task["simulatorRuntime"]):
+        problems.append(f"simulator {runtime} is not the task's, {task['simulatorRuntime']}")
+    return problems
 
 
 def read_run(folder, task):
     run = read_json(folder / "run.json")
+    version = run.get("schemaVersion") if isinstance(run, dict) else None
+    if is_integer(version) and version == 1:
+        raise Unusable("run.json schemaVersion 1 has no environment evidence. "
+                       "Record the run again as version 2, which requires an environment object")
     if not isinstance(run, dict) or set(run) != RUN_FIELDS:
         raise Unusable(f"run.json must have exactly these fields: {', '.join(sorted(RUN_FIELDS))}")
-    if not is_integer(run["schemaVersion"]) or run["schemaVersion"] != 1:
-        raise Unusable("run.json schemaVersion must be 1")
+    if not is_integer(version) or version != 2:
+        raise Unusable("run.json schemaVersion must be 2")
     if run["taskId"] != task["id"]:
         raise Unusable("run.json taskId does not match the task")
     if not is_integer(run["taskRevision"]) or run["taskRevision"] != task["revision"]:
         raise Unusable("run.json taskRevision does not match the task")
     if not isinstance(run["environmentId"], str) or not run["environmentId"].strip():
         raise Unusable("run.json environmentId must be a non-empty string")
+    check_environment(run["environment"])
     if run["status"] not in STATUSES:
         raise Unusable(f"run.json status must be one of: {', '.join(STATUSES)}")
     finished = run["status"] == "tests-finished"
@@ -100,11 +136,21 @@ def nested_results(node):
             yield from nested_results(child)
 
 
-def read_results(path):
+def from_simulator(devices, runtime):
+    """Whether Xcode's own report names only simulators of the recorded version."""
+    return isinstance(devices, list) and bool(devices) and all(
+        isinstance(device, dict) and device.get("platform") == "iOS Simulator"
+        and is_version(device.get("osVersion"))
+        and release(device["osVersion"]) == release(runtime) for device in devices)
+
+
+def read_results(path, runtime):
     """Return ([(test ID, state)], whether every enclosing suite passed)."""
     report = read_json(path)
     if not isinstance(report, dict) or "testNodes" not in report:
         raise Unusable("results.json has no testNodes")
+    if not from_simulator(report.get("devices"), runtime):
+        raise Unusable("results.json is not from the recorded simulator")
     cases, containers_passed = [], True
     pending = children({"children": report["testNodes"]})
     while pending:
@@ -128,7 +174,8 @@ def read_results(path):
 
 def judge_tests(folder, run, required):
     """Return (outcome, reasons, state of each required test) for a finished test run."""
-    cases, containers_passed = read_results(folder / "results.json")
+    cases, containers_passed = read_results(
+        folder / "results.json", run["environment"]["runtimeVersion"])
     states = dict.fromkeys(required, "missing")
     if not cases:
         return "invalid", ["no tests ran"], states
@@ -187,11 +234,17 @@ def grade(task_path, candidate_path, control_path):
     outcome, reasons, states = judged["candidate"]
     control, control_reasons, _ = judged["control"]
     reasons = [f"candidate: {r}" for r in reasons] + [f"control: {r}" for r in control_reasons]
-    if len(runs) == 2 and runs["candidate"]["environmentId"] != runs["control"]["environmentId"]:
+    environments = [(run["environmentId"], run["environment"]) for run in runs.values()]
+    mismatches = environment_problems(environments[0][1], task) if len(runs) == 2 else []
+    reasons += mismatches
+    if len(runs) == 2 and environments[0] != environments[1]:
         outcome = "invalid"
         reasons.append("candidate and control ran in different environments")
-    elif control == "invalid":
+    elif control == "invalid" or (mismatches and outcome == "invalid"):
+        # The recorded environment only excludes a trial when no evidence contradicts it.
         outcome = "invalid"
+    elif mismatches:
+        outcome = "infrastructure-failure"
     elif control != "passed":
         outcome = "infrastructure-failure"
     elif outcome == "infrastructure-error":
@@ -204,6 +257,7 @@ def grade(task_path, candidate_path, control_path):
         "taskId": task["id"],
         "taskRevision": task["revision"],
         "environmentId": runs["candidate"]["environmentId"] if "candidate" in runs else None,
+        "environment": runs["candidate"]["environment"] if "candidate" in runs else None,
         "outcome": outcome,
         "eligible": eligible,
         "reasons": reasons,
