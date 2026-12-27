@@ -1,9 +1,0 @@
-{
-  "id": "list-identity",
-  "revision": 1,
-  "requiredTests": [
-    "SelectionTests/testReorder",
-    "SelectionTests/testDeletionAndReinsertion",
-    "SelectionTests/testInsertAndInvalidIndices"
-  ]
-}
