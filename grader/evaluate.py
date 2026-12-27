@@ -96,8 +96,10 @@ def apply_patch(starter, patch, editable, digest):
             if done.returncode:
                 raise grade.Unusable("candidate.patch does not apply to the starter")
         candidate = read_files(root)
-        changed = {name for name in {**starter, **candidate}
-                   if starter.get(name) != candidate.get(name)}
+        if set(candidate) != set(starter):
+            raise grade.Unusable("candidate.patch adds or removes files: "
+                                 + ", ".join(sorted(set(candidate) ^ set(starter))))
+        changed = {name for name in starter if starter[name] != candidate[name]}
         if changed - set(editable):
             raise grade.Unusable("candidate.patch changes files outside editable: "
                                  + ", ".join(sorted(changed - set(editable))))

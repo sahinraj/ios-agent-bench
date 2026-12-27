@@ -21,9 +21,9 @@ ended as `collected`:
 python3 grader/evaluate.py tasks/list-identity/task.json runs/TRIAL_ID
 ```
 
-It applies `candidate.patch` to a new copy of the starter. The result must differ only in
-`editable` files and match the trial's `candidateDigest`. The toolchain must be the one in
-`trial.json`. Otherwise it exits 2 without building anything.
+It applies `candidate.patch` to a new copy of the starter. The result must hold the same
+files, differ only in `editable` ones and match the trial's `candidateDigest`. The toolchain
+must be the one in `trial.json`. Otherwise it exits 2 without building anything.
 
 The reference is built and tested first, as the control, and then the candidate. Each gets
 a new checkout and a new iPhone simulator, and both are deleted afterward. Building, starting the

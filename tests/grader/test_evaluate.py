@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / "grader"))
 import evaluate  # noqa: E402
 import grade  # noqa: E402  (evaluate adds runner/ and schema/ to the path)
 import trial  # noqa: E402
+import validate  # noqa: E402
 
 REFERENCE = (ROOT / "tasks/list-identity/reference/Selection.swift").read_text()
 CONFIG = json.loads((ROOT / "tests/runner/config.json").read_text())
@@ -262,13 +263,31 @@ class Refusals(EvaluateCase):
                 ("altered", good.replace(b"+", b"+ ").replace(b"+ ++", b"+++"), "does not"),
                 ("emptied", b"", "candidateDigest"),
                 ("garbage", b"not a patch\n", "does not apply"),
-                ("extra file", good + new.format("Extra.swift", "100644").encode(), "Extra.swift"),
+                ("extra file", good + new.format("Extra.swift", "100644").encode(),
+                 "adds or removes files: Extra.swift"),
                 ("link", good + new.format("Link.swift", "120000").encode(), "Link.swift"),
                 ("outside", new.format("../Escape.swift", "100644").encode(), "does not apply")):
             with self.subTest(name):
                 patch.write_bytes(data)
                 self.assertRefused(reason)
         self.assertEqual(list(self.scratch.rglob("Escape.swift")), [])
+
+    def test_patch_that_deletes_an_editable_file(self):
+        """The runner never collects this, so a matching digest must not make it acceptable."""
+        self.run_trial(REFERENCE)
+        starter = (self.task / "starter/Selection.swift").read_text().splitlines(keepends=True)
+        (self.home / "candidate.patch").write_text(
+            "diff --git a/Selection.swift b/Selection.swift\ndeleted file mode 100644\n"
+            "--- a/Selection.swift\n+++ /dev/null\n"
+            f"@@ -1,{len(starter)} +0,0 @@\n" + "".join("-" + line for line in starter))
+        self.set_trial(candidateDigest=validate.digest({}))
+        self.assertRefused("adds or removes files: Selection.swift")
+
+    def test_patch_that_changes_a_file_outside_editable(self):
+        starter = {"Fixed.swift": b"old\n", "Open.swift": b"old\n"}
+        patch = b"--- a/Fixed.swift\n+++ b/Fixed.swift\n@@ -1 +1 @@\n-old\n+new\n"
+        with self.assertRaisesRegex(grade.Unusable, "outside editable: Fixed.swift"):
+            evaluate.apply_patch(starter, patch, ["Open.swift"], None)
 
     def test_different_toolchain_from_the_trial(self):
         self.run_trial(REFERENCE)
