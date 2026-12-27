@@ -19,6 +19,32 @@ Expect a deliberate failure on the broken starter followed by three passing
 reference tests on macOS and three on the simulator. Omit the flag for the host check.
 
 Read [the task](tasks/list-identity/README.md), [security policy](SECURITY.md)
-and [contributor rules](AGENTS.md). Maintained by Sahin Nisar Raj.
+and [contributor rules](AGENTS.md). Maintained by [Sahin Nisar Raj](https://sahinraj.com).
 
-See [the benchmark protocol](docs/PROTOCOL.md) for planned tasks, scoring and release criteria.
+Visit the [project website](https://sahinraj.github.io/ios-agent-bench/) or see
+[the benchmark protocol](docs/PROTOCOL.md) for planned tasks, scoring and release criteria.
+
+## Website deployment
+
+The static site in `docs/` deploys via [`.github/workflows/pages.yml`](.github/workflows/pages.yml)
+using only scoped `GITHUB_TOKEN` permissions (`contents: read`, `pages: write`,
+`id-token: write`) with no personal access token.
+
+1. **One-time owner setup:** In **Settings → Pages → Build and deployment**, set
+   **Source** to **GitHub Actions** before the first deployment (`configure-pages`
+   does not pass `enablement: true`).
+2. **Initial deploy:** Merge changes on `main` (or run **Actions → Deploy Pages →
+   Run workflow**). Optionally set the repository homepage URL to
+   `https://sahinraj.github.io/ios-agent-bench/`.
+3. **Deployment smoke test:** After the workflow succeeds, confirm the site and
+   assets return HTTP 200:
+
+   ```sh
+   for path in "" styles.css app.js favicon.svg; do
+     curl -fsSI "https://sahinraj.github.io/ios-agent-bench/${path}" | head -n 1
+   done
+   ```
+
+   Then load `https://sahinraj.github.io/ios-agent-bench/` in a browser and confirm
+   no console errors, working calibration/task tabs and simulators, theme toggle,
+   and links to `https://sahinraj.com`.
