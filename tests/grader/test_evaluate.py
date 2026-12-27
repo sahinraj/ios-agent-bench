@@ -243,11 +243,22 @@ class Refusals(EvaluateCase):
         record = json.loads(path.read_text())
         del record["agentLaunched"]
         path.write_text(json.dumps({**record, "schemaVersion": 2}))
-        self.assertRefused("schemaVersion 2 does not record whether the agent launched. "
-                           "Run the trial again")
+        self.assertOutcome("passed")
+        shutil.rmtree(self.home / "evaluation-1")
+        (self.bin / "calls").write_text("")
+        self.set_trial(status="invalid", stopReason="infrastructure-error")
+        self.assertRefused("'invalid'")
         del record["environment"]
         path.write_text(json.dumps({**record, "schemaVersion": 1}))
         self.assertRefused("schemaVersion 1 .* Run the trial again")
+
+    def test_version_3_needs_its_launch_marker(self):
+        self.run_trial(REFERENCE)
+        path = self.home / "trial.json"
+        record = json.loads(path.read_text())
+        del record["agentLaunched"]
+        path.write_text(json.dumps(record))
+        self.assertRefused("agentLaunched")
 
     def test_collected_without_a_launch(self):
         self.run_trial(REFERENCE)

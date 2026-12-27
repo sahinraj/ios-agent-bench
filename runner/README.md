@@ -82,8 +82,9 @@ itself, so it does not depend on elapsed time or usage, which can both be missin
 It is `true` for every `collected` or `failed` trial. An `infrastructure-error` is confirmed to have
 happened before the launch only if this is `false`.
 
-Version 2 added `environment` and version 3 added `agentLaunched`. The evaluator refuses older
-records, because the launch cannot be worked out afterward. Run those trials again.
+Version 2 added `environment` and version 3 added `agentLaunched`, which every new record has. The
+evaluator still accepts a `collected` version 2 record, because its agent must have run. It refuses
+version 1, which has no toolchain evidence, so run those trials again.
 
 The remaining fields copy the task revision and the `--config` file, then add the runner digest,
 operating system, elapsed seconds and usage. `candidateDigest` uses the manifest's starter
