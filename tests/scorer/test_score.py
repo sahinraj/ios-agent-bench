@@ -96,15 +96,14 @@ class Scores(ScoreCase):
         self.plan = make_plan(planned("a1"), planned("a2"), planned("a3"))
         self.add("a1", "passed")
         self.add("a2", "infrastructure-failure")
-        self.add("a3", status="invalid", stop_reason="infrastructure-error", environment=None,
-                 elapsedSeconds=None, tokens=None, candidateDigest=None)
+        self.add("a3", "infrastructure-failure")
         report = self.score()
         baseline = report["conditions"]["baseline"]
         self.assertEqual(report["status"], "complete", report["issues"])
         self.assertEqual((baseline["score"], baseline["sensitivityScore"]), (1.0, 0.333333))
         self.assertEqual(baseline["counts"]["excluded"], 2)
         self.assertEqual(baseline["counts"]["outcomes"], {
-            "infrastructure-error": 1, "infrastructure-failure": 1, "passed": 1})
+            "infrastructure-failure": 2, "passed": 1})
 
     def test_no_eligible_attempt_gives_null_instead_of_zero(self):
         self.plan = make_plan(planned("a1"))
@@ -190,11 +189,80 @@ class Retries(ScoreCase):
         self.add("a1-retry", "passed")
         self.assertBlocked(self.score(), "missing-record")
 
+    def assertPrimaryUnchanged(self, code, points=0.0):
+        """The retry's problem is reported, but only as a diagnostic."""
+        report = self.score()
+        self.assertEqual((report["status"], report["issues"]), ("complete", []))
+        self.assertEqual(report["conditions"]["baseline"]["score"], points)
+        self.assertEqual(report["conditions"]["baseline"]["counts"]["planned"], 1)
+        self.assertEqual({(i["code"], i["trialId"]) for i in report["retryIssues"]},
+                         {(code, "a1-retry")})
+        self.assertEqual(report["trials"][0]["retries"][0]["result"], "unresolved")
+
+    def test_unresolved_retry_leaves_the_primary_score_unchanged(self):
+        self.plan = make_plan(planned("a1", retries=["a1-retry"]))
+        for outcomes, fields, code in (
+                (["invalid"], {}, "invalid-evidence"), ([], {}, "missing-record"),
+                (["passed", "test-failure"], {}, "conflicting-evaluations"),
+                ([], {"status": "invalid", "stop_reason": "cancelled"}, "cancelled"),
+                ([], {"status": "invalid", "stop_reason": "infrastructure-error"},
+                 "unconfirmed-exclusion"),
+                (["passed"], {"model": "other"}, "mismatch")):
+            with self.subTest(code):
+                self.reset()
+                self.add("a1", "test-failure")
+                self.add("a1-retry", *outcomes, **fields)
+                self.assertPrimaryUnchanged(code)
+        shutil.rmtree(self.runs / "a1-retry")
+        records.write(self.runs / "a1-retry")
+        self.assertPrimaryUnchanged("missing-record")
+
+    def test_two_records_of_one_retry_leave_the_primary_score_unchanged(self):
+        self.plan = make_plan(planned("a1", retries=["a1-retry"]))
+        self.add("a1", "passed")
+        self.add("a1-retry", "passed")
+        other = self.scratch / "other"
+        other.mkdir()
+        shutil.copytree(self.runs / "a1-retry", other / "a1-retry")
+        report = self.score(self.runs, other)
+        self.assertEqual((report["status"], report["conditions"]["baseline"]["score"]),
+                         ("complete", 1.0))
+        self.assertEqual([i["code"] for i in report["retryIssues"]], ["duplicate-trial"])
+
+    def test_retry_environment_does_not_affect_the_primary_score(self):
+        self.plan = make_plan(planned("a1", retries=["a1-retry"]))
+        self.add("a1", "test-failure")
+        self.add("a1-retry", status="failed", stop_reason="wall-limit",
+                 environment={**records.ENVIRONMENT, "xcodeBuild": "17F999"})
+        report = self.score()
+        self.assertEqual((report["status"], report["conditions"]["baseline"]["score"]),
+                         ("complete", 0.0))
+
+    def test_retry_does_not_replace_an_excluded_attempt(self):
+        self.plan = make_plan(planned("a1", retries=["a1-retry"]))
+        self.add("a1", "infrastructure-failure")
+        self.add("a1-retry", "passed")
+        report = self.score()
+        baseline = report["conditions"]["baseline"]
+        self.assertEqual((report["status"], baseline["score"]), ("complete", None))
+        self.assertEqual((baseline["counts"]["excluded"], baseline["counts"]["eligible"]), (1, 0))
+
+    def test_retry_holding_the_primary_attempts_evidence_blocks(self):
+        self.plan = make_plan(planned("a1", retries=["a1-retry"]))
+        for name in ("trial.json", "evaluation-1/evaluation.json"):
+            with self.subTest(name):
+                self.reset()
+                self.add("a1", "passed")
+                self.add("a1-retry", "test-failure")
+                self.rewrite(f"a1-retry/{name}", lambda value: value.update(trialId="a1"))
+                self.assertBlocked(self.score(), "duplicate-trial")
+
     def test_retry_that_was_not_planned(self):
         self.plan = make_plan(planned("a1"), planned("a2"))
         self.add("a1", "test-failure")
         self.add("a2", "passed")
         self.plan["trials"].pop()
+        self.plan["schedule"]["order"].pop()
         report = self.score()
         self.assertBlocked(report, "unplanned-trial", "a2")
         self.assertEqual(report["trials"][0]["result"], "failed")
@@ -248,18 +316,71 @@ class Evaluations(ScoreCase):
         counts = report["conditions"]["baseline"]["counts"]
         self.assertEqual((counts["eligible"], counts["excluded"], counts["unresolved"]), (0, 0, 1))
 
-    def test_missing_evaluations(self):
-        self.add("a1")
-        self.assertBlocked(self.score(), "missing-record")
+    def add_evaluations(self, *outcomes):
+        """Record evaluations in order. None is one stopped before its verdict."""
         self.reset()
-        records.write(self.runs / "a1", make_trial(self.plan, "a1"), None,
-                      make_evaluation(self.plan, "a1"))
+        records.write(self.runs / "a1", make_trial(self.plan, "a1"), *(
+            outcome and make_evaluation(self.plan, "a1", outcome) for outcome in outcomes))
+
+    def history(self, report):
+        return [(e["number"], e["status"], e["outcome"])
+                for e in report["trials"][0]["evaluations"]]
+
+    def test_later_evaluation_resolves_an_interrupted_one(self):
+        for outcome, points in (("passed", 1.0), ("test-failure", 0.0)):
+            with self.subTest(outcome):
+                self.add_evaluations(None, None, outcome)
+                report = self.score()
+                self.assertEqual(report["status"], "complete", report["issues"])
+                self.assertEqual(report["conditions"]["baseline"]["score"], points)
+                self.assertEqual(self.history(report), [
+                    (1, "interrupted", None), (2, "interrupted", None), (3, "completed", outcome)])
+
+    def test_later_evaluation_of_another_candidate_resolves_nothing(self):
+        self.add_evaluations(None, "passed")
+        self.rewrite("a1/evaluation-2/evaluation.json",
+                     lambda e: e.update(candidateDigest=digest("0")))
+        self.assertBlocked(self.score(), "mismatch")
+
+    def test_no_usable_evaluation_leaves_the_attempt_unresolved(self):
+        for outcomes, history in (((), []), ((None,), [(1, "interrupted", None)])):
+            with self.subTest(outcomes):
+                self.add_evaluations(*outcomes)
+                report = self.score()
+                self.assertBlocked(report, "missing-record")
+                self.assertEqual(report["trials"][0]["result"], "unresolved")
+                self.assertEqual(self.history(report), history)
+
+    def test_interruption_after_the_last_verdict_blocks(self):
+        self.add_evaluations("passed", None)
         report = self.score()
         self.assertBlocked(report, "missing-record")
-        self.assertEqual([e["outcome"] for e in report["trials"][0]["evaluations"]],
-                         [None, "passed"])
-        shutil.rmtree(self.runs / "a1/evaluation-1")
-        self.assertBlocked(self.score(), "missing-record")
+        self.assertEqual(self.history(report), [(1, "completed", "passed"),
+                                                (2, "interrupted", None)])
+
+    def test_missing_evaluation_number_blocks(self):
+        for removed in (1, 2):
+            with self.subTest(removed):
+                self.add_evaluations(None, None, "passed")
+                shutil.rmtree(self.runs / f"a1/evaluation-{removed}")
+                self.assertBlocked(self.score(), "missing-record")
+
+    def test_malformed_verdict_blocks_beside_a_usable_one(self):
+        self.add_evaluations("passed", "passed")
+        (self.runs / "a1/evaluation-1/evaluation.json").write_text("{")
+        report = self.score()
+        self.assertBlocked(report, "invalid-evidence")
+        self.assertEqual(self.history(report), [(1, "unusable", None),
+                                                (2, "completed", "passed")])
+
+    def test_dangling_link_is_not_an_interruption(self):
+        self.add_evaluations(None, "passed")
+        (self.runs / "a1/evaluation-1/evaluation.json").symlink_to(self.scratch / "nowhere")
+        self.assertBlocked(self.score(), "invalid-evidence")
+
+    def test_interruption_does_not_hide_a_conflict(self):
+        self.add_evaluations("invalid", None, "passed")
+        self.assertBlocked(self.score(), "conflicting-evaluations")
 
     def test_evaluation_that_does_not_match(self):
         name = "a1/evaluation-1/evaluation.json"
@@ -327,9 +448,17 @@ class Trials(ScoreCase):
         self.assertBlocked(report, "cancelled")
         self.assertEqual(report["conditions"]["baseline"]["counts"]["excluded"], 0)
 
-    def test_infrastructure_error_after_the_agent_ran_is_unconfirmed(self):
-        self.add("a1", status="invalid", stop_reason="infrastructure-error")
-        self.assertBlocked(self.score(), "unconfirmed-exclusion")
+    def test_runner_infrastructure_errors_are_unconfirmed(self):
+        """Empty usage does not prove that the agent never started."""
+        never_measured = {"elapsedSeconds": None, "tokens": None, "candidateDigest": None}
+        for fields in ({}, never_measured, {**never_measured, "environment": None}):
+            with self.subTest(fields):
+                self.reset()
+                self.add("a1", status="invalid", stop_reason="infrastructure-error", **fields)
+                report = self.score()
+                self.assertBlocked(report, "unconfirmed-exclusion")
+                counts = report["conditions"]["baseline"]["counts"]
+                self.assertEqual((counts["excluded"], counts["unresolved"]), (0, 1))
 
     def test_trial_that_does_not_match_the_plan(self):
         for field, value in {
@@ -425,6 +554,14 @@ class Plans(ScoreCase):
                 (lambda p: p["trials"][0].update(condition="control"), "condition"),
                 (lambda p: p["trials"][0].update(taskId="beta"), "taskId"),
                 (lambda p: p["trials"].append(p["trials"][0]), "duplicate trial id a1"),
+                (lambda p: p.pop("schedule"), "exactly these fields"),
+                (lambda p: p["schedule"].pop("seed"), "schedule"),
+                (lambda p: p["schedule"].update(seed=None), "seed"),
+                (lambda p: p["schedule"].update(seed=True), "seed"),
+                (lambda p: p["schedule"]["order"].pop(), "order"),
+                (lambda p: p["schedule"]["order"].append("a1"), "order"),
+                (lambda p: p["schedule"]["order"].append("a1-retry"), "order"),
+                (lambda p: p["schedule"].update(order=[["a1"], "a2"]), "order"),
                 (lambda p: p["trials"][1].update(id="a1-retry"), "duplicate trial id a1-retry")):
             with self.subTest(reason):
                 self.assertUnusable(change, reason)
@@ -455,6 +592,20 @@ class Report(ScoreCase):
         self.plan = dict(reversed(self.plan.items()))
         self.assertEqual(json.dumps(self.score(other, self.runs)), first)
         self.assertEqual(json.loads(first)["status"], "complete")
+
+    def test_seed_and_schedule_are_part_of_the_plan_digest(self):
+        self.fill()
+        before = self.score()
+        self.assertEqual(before["schedule"], {"seed": 7, "order": ["a1", "a2", "b1", "b2"]})
+        self.plan["schedule"]["seed"] = 8
+        seed = self.score()
+        self.plan["schedule"].update(seed=7, order=["a2", "a1", "b1", "b2"])
+        order = self.score()
+        self.assertEqual(order["schedule"]["order"], ["a2", "a1", "b1", "b2"])
+        self.assertEqual(len({r["planDigest"] for r in (before, seed, order)}), 3)
+        for report in (seed, order):  # Only the record of the plan differs.
+            self.assertEqual({**report, "planDigest": 0, "schedule": 0},
+                             {**before, "planDigest": 0, "schedule": 0})
 
     def test_issues_are_in_a_stable_order(self):
         self.plan = make_plan(planned("a1"))

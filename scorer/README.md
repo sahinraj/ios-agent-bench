@@ -44,7 +44,8 @@ Write the plan before the first trial and do not change it afterward. Trials tha
     {"id": "li-base-1", "taskId": "list-identity", "condition": "baseline",
      "retryIds": ["li-base-1-retry"]},
     {"id": "li-skill-1", "taskId": "list-identity", "condition": "intervention", "retryIds": []}
-  ]
+  ],
+  "schedule": {"seed": 7, "order": ["li-skill-1", "li-base-1"]}
 }
 ```
 
@@ -55,6 +56,12 @@ Write the plan before the first trial and do not change it afterward. Trials tha
 - `runnerDigest` is `sha256:` followed by the SHA-256 of `runner/trial.py`.
 - Give the runner each planned ID with `--trial-id`.
 - `retryIds` reserves IDs for retries. Unused ones are not missing.
+- `schedule` holds the seed that randomized the order of conditions, and the resulting order of
+  every planned trial. Both are in the report and in `planDigest`. The scorer does not redo the
+  randomization or check that the trials ran in that order.
+
+`planDigest` identifies the plan by its content. Listing the same tasks, trials or fields in another
+order leaves it unchanged, but changing the seed or `schedule.order` changes it.
 
 To check a new plan, score an empty directory. Exit code 3 means that the plan is usable
 and every trial is still missing.
@@ -69,31 +76,40 @@ Each entry in `trials` counts once, whatever its number of evaluations or retrie
 | `failed` | the grader | `test-failure`, `build-failure`, `timeout` |
 | `failed` | the runner | `agent-timeout`, `token-limit`, `agent-error`, `background-process`, `policy-violation` |
 | `excluded` | the grader | `infrastructure-failure` |
-| `excluded` | the runner, before the agent ran | `infrastructure-error` |
 | `unresolved` | either | `null` |
 
 `timeout` is the candidate's build or tests running out of time. `agent-timeout` is the agent itself.
 
-A retry appears under its planned attempt, in `retries`. It never changes the attempt's result, even
-if the attempt was excluded.
+Only the grader can confirm an exclusion, because it has a control run. The runner's
+`infrastructure-error` stays unresolved: `trial.json` does not say whether the agent had started,
+and an agent that had could have caused the error.
+
+A retry appears under its planned attempt, in `retries`. It never changes the attempt's result or
+the counts, even if the attempt was excluded. Problems with a retry go in `retryIssues`, which
+does not affect the score.
 
 ## What makes a report incomplete
 
 Any entry in `issues` sets `status` to `incomplete`, and every score and overall difference is
 `null`. Counts and results stay visible. The codes are:
 
-- `missing-record`: a trial, its evaluation or an earlier evaluation is missing. An evaluation
-  that was stopped before its verdict counts too, because its result could have been unwelcome.
+- `missing-record`: a trial has no record or no finished evaluation, a number is missing from its
+  evaluations, or its last evaluation was interrupted.
 - `invalid-evidence`: a record is malformed or contradicts itself, or the grader said `invalid`.
 - `mismatch`: a record differs from the plan or from the trial it belongs to, or one task's trials
   ran in different environments.
 - `conflicting-evaluations`: evaluations of one trial have different outcomes.
-- `duplicate-trial` and `unplanned-trial`: two folders claim one ID, or a folder is not in the plan.
+- `duplicate-trial`: two folders claim one ID, by name or in their records. A retry whose
+  records name the planned attempt is one case.
+- `unplanned-trial`: a folder is not in the plan.
 - `cancelled`: someone stopped the attempt. That is not an infrastructure failure.
-- `unconfirmed-exclusion`: an infrastructure error after the agent ran, which it may have caused.
+- `unconfirmed-exclusion`: the runner recorded an infrastructure error.
 
-Problems in a retry block the report as well. `complete` means that the evidence is all there. It
-does not mean that the pilot is large enough or approved for publication.
+An evaluation folder without `evaluation.json` was interrupted. Evaluate the trial again to resolve
+it. The interrupted one stays in the report's history.
+
+`complete` means that the evidence is all there. It does not mean that the pilot is large enough or
+approved for publication.
 
 ## Scores
 

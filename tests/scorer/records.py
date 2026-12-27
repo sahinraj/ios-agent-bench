@@ -29,7 +29,8 @@ def make_plan(*trials):
                    "graderDigest": digest("d"), "referenceDigest": digest("e"),
                    "limits": {"wallSeconds": 900, "tokens": 30000}}
                   for task in sorted({t["taskId"] for t in trials})],
-        "trials": list(trials)}
+        "trials": list(trials),
+        "schedule": {"seed": 7, "order": [t["id"] for t in trials]}}
 
 
 def make_trial(plan, trial_id, status="collected", stop_reason="completed", **fields):

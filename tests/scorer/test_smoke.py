@@ -50,7 +50,8 @@ class Smoke(test_evaluate.EvaluateCase):
                 "referenceDigest": validate.starter_digest(self.task / "reference"),
                 "limits": manifest["limits"]}],
             "trials": [{"id": trial_id, "taskId": manifest["id"], "condition": condition,
-                        "retryIds": []} for trial_id, condition in trials.items()]}))
+                        "retryIds": []} for trial_id, condition in trials.items()],
+            "schedule": {"seed": 7, "order": list(trials)}}))
         fix = f"open('starter/Selection.swift', 'w').write({test_evaluate.REFERENCE!r})"
         self.attempt("base-1", "baseline", "")
         self.attempt("base-2", "baseline", "open('starter/Extra.swift', 'w').write('// extra')")

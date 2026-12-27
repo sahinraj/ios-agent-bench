@@ -10,6 +10,7 @@ import collections
 import datetime
 import hashlib
 import json
+import os
 import pathlib
 import re
 import sys
@@ -25,7 +26,7 @@ import trial  # noqa: E402
 CONDITIONS = ("baseline", "intervention")
 AGENT_FIELDS = ("agentBuild", "model", "reasoning", "allowedTools", "environmentId")
 PLAN_FIELDS = {"schemaVersion", "id", "createdAt", "runnerDigest", "agent", "conditions",
-               "tasks", "trials"}
+               "tasks", "trials", "schedule"}
 TASK_FIELDS = {"id", "revision", "starterDigest", "graderDigest", "referenceDigest", "limits"}
 TRIAL_FIELDS = {"id", "taskId", "condition", "retryIds"}
 RECORD_FIELDS = {"schemaVersion", "trialId", "startedAt", "taskId", "taskRevision",
@@ -141,11 +142,19 @@ def check_plan(plan):
         planned_tasks.add(entry["taskId"])
     need(tasks == planned_tasks, "every task needs at least one trial")
 
+    fields(plan["schedule"], {"seed", "order"}, "schedule")
+    seed, order = plan["schedule"]["seed"], plan["schedule"]["order"]
+    need(is_count(seed), "schedule.seed must be a whole number, zero or more")
+    need(type(order) is list and all(type(trial_id) is str for trial_id in order)
+         and sorted(order) == sorted(entry["id"] for entry in plan["trials"]),
+         "schedule.order must list every planned trial once, without retries")
+
 
 def read_plan(path):
     plan = grade.read_json(pathlib.Path(path))
     check_plan(plan)
-    # The order of tasks and trials has no meaning, so it must not change the report.
+    # The order of these lists has no meaning, so it must not change the report.
+    # schedule.order is the one that does, so it stays as written.
     plan["tasks"].sort(key=lambda task: task["id"])
     plan["trials"].sort(key=lambda entry: entry["id"])
     for entry in plan["trials"]:
@@ -265,18 +274,26 @@ def read_evaluations(folder, record, task):
     if found and max(found) != len(found):
         problems.append(("missing-record", "an earlier evaluation was removed"))
     for number, path in sorted(found.items()):
-        item = {"number": number, "outcome": None, "startedAt": None, "testsNotPassed": []}
+        item = {"number": number, "status": "unusable", "outcome": None, "startedAt": None,
+                "testsNotPassed": []}
         history.append(item)
         try:
             require(path.is_dir() and not path.is_symlink(), "is not a plain folder")
-            evaluation = read_record(path / "evaluation.json")
+            if not os.path.lexists(path / "evaluation.json"):
+                item["status"] = "interrupted"  # The evaluator writes the verdict last.
+                continue
+            evaluation = grade.read_json(path / "evaluation.json")
             check_evaluation(evaluation, record, task)
         except Problem as problem:
             problems.append((problem.code, f"evaluation {number}: {problem.detail}"))
             continue
+        except grade.Unusable as error:
+            problems.append(("invalid-evidence", f"evaluation {number}: {error}"))
+            continue
         verdict = evaluation["verdict"]
         # The verdict's reasons can name tests the candidate chose, so they are not copied.
-        item.update(outcome=verdict["outcome"], startedAt=evaluation["startedAt"],
+        item.update(status="completed", outcome=verdict["outcome"],
+                    startedAt=evaluation["startedAt"],
                     testsNotPassed=sorted(
                         name for name, state in verdict["tests"].items() if state != "passed"))
     return history, problems
@@ -290,22 +307,23 @@ def classify(record, history):
     if stop_reason == "cancelled":
         raise Problem("cancelled", "the attempt was cancelled, so it has no result")
     if stop_reason == "infrastructure-error":
-        # After the agent has run, it could have caused the error itself.
-        require(record["elapsedSeconds"] is None and record["tokens"] is None,
-                "the infrastructure error came after the agent ran, so it is unconfirmed",
-                "unconfirmed-exclusion")
-        return "excluded", stop_reason, "the runner stopped before the agent ran"
+        # The runner does not record whether the agent had started. If it had, it could have
+        # caused the error, and empty usage fields do not rule that out.
+        raise Problem("unconfirmed-exclusion",
+                      "the runner cannot show that the infrastructure error came before the agent")
     if status == "failed":
         return "failed", STOPPED[stop_reason], (
             f"the runner's stop reason was {stop_reason}, violations: {len(record['violations'])}")
-    require(history, "the trial has not been evaluated", "missing-record")
-    outcomes = sorted({item["outcome"] for item in history})
+    completed = [item for item in history if item["status"] == "completed"]
+    require(completed, "the trial has no finished evaluation", "missing-record")
+    outcomes = sorted({item["outcome"] for item in completed})
     require(len(outcomes) == 1, "evaluations disagree: " + ", ".join(outcomes),
             "conflicting-evaluations")
     outcome = outcomes[0]
     require(outcome != "invalid", "the grader found the evidence invalid")
+    require(history[-1] is completed[-1], "the last evaluation was interrupted", "missing-record")
     result = {True: "failed", False: "excluded"}[ELIGIBLE[outcome]]
-    count = len(history)
+    count = len(completed)
     return ("passed" if outcome == "passed" else result), outcome, (
         f"{count} evaluation{'s'[:count > 1]} ended as {outcome}")
 
@@ -342,13 +360,14 @@ def judge(trial_id, folders, plan, entry, task):
 # All trials
 
 def claimed_ids(folder):
-    """The trial IDs a folder stands for: its name, and the ID in its record."""
+    """The trial IDs a folder stands for: its name, and any ID in its records."""
     names = {folder.name}
     if not folder.is_symlink():
-        try:
-            names.add(grade.read_json(folder / "trial.json")["trialId"])
-        except (grade.Unusable, KeyError, TypeError):
-            pass  # Reported when the trial itself is judged.
+        for path in (folder / "trial.json", *folder.glob("evaluation-*/evaluation.json")):
+            try:
+                names.add(grade.read_json(path)["trialId"])
+            except (grade.Unusable, KeyError, TypeError):
+                pass  # Reported when the trial itself is judged.
     return {name for name in names if matches(trial.TRIAL_ID, name)}
 
 
@@ -412,18 +431,21 @@ def score(plan_path, directories):
         for name in claimed_ids(folder):
             claims[name].append(folder)
 
-    issues, trials = [], []
+    # Problems with a retry are only shown. If its records also claim a planned attempt's ID,
+    # that attempt has a duplicate, which does count as an issue.
+    issues, retry_issues, trials = [], [], []
     environments = collections.defaultdict(set)
 
-    def add_issue(code, detail, trial_id=None, task_id=None):
-        issues.append({"code": code, "trialId": trial_id, "taskId": task_id, "detail": detail})
+    def issue(code, detail, trial_id=None, task_id=None):
+        return {"code": code, "trialId": trial_id, "taskId": task_id, "detail": detail}
 
     def attempt(trial_id, entry):
         task = tasks[entry["taskId"]]
         item, problems, environment = judge(trial_id, claims[trial_id], plan, entry, task)
-        for code, detail in problems:
-            add_issue(code, detail, trial_id, task["id"])
-        if environment:
+        primary = trial_id == entry["id"]
+        (issues if primary else retry_issues).extend(
+            issue(code, detail, trial_id, task["id"]) for code, detail in problems)
+        if primary and environment:
             environments[task["id"]].add(canonical(environment))
         return item
 
@@ -437,12 +459,12 @@ def score(plan_path, directories):
                        "retries": retries})
     for folder in folders:
         if folder.name not in planned:
-            add_issue("unplanned-trial", "a recorded trial is not in the plan",
-                      folder.name if matches(trial.TRIAL_ID, folder.name) else None)
+            issues.append(issue("unplanned-trial", "a recorded trial is not in the plan",
+                                folder.name if matches(trial.TRIAL_ID, folder.name) else None))
     for task_id, found in environments.items():
         if len(found) > 1:
-            add_issue("mismatch", "the task's trials ran in different environments",
-                      task_id=task_id)
+            issues.append(issue("mismatch", "the task's trials ran in different environments",
+                                task_id=task_id))
 
     complete = not issues
     task_rows, rates, missing_pairs = [], {}, []
@@ -486,7 +508,9 @@ def score(plan_path, directories):
         "planId": plan["id"],
         "planDigest": "sha256:" + hashlib.sha256(canonical(plan).encode()).hexdigest(),
         "agent": plan["agent"],
+        "schedule": plan["schedule"],
         "issues": sorted(issues, key=canonical),
+        "retryIssues": sorted(retry_issues, key=canonical),
         "conditions": conditions,
         "comparison": {
             "direction": "intervention minus baseline",
