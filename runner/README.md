@@ -1,7 +1,8 @@
-# Offline trial runner, record version 1
+# Offline trial runner, record version 2
 
 Runs one agent attempt at one task and records how it ended. It does not grade and it
-makes no network calls. It needs Git, macOS or Linux, and Python 3.9 or newer.
+makes no network calls. It needs a Mac with Xcode, the simulator runtime the task names, Git
+and Python 3.9 or newer. The tests replace Xcode's tools with scripts, so they also run on Linux.
 
 ```sh
 python3 -m unittest discover -s tests/runner
@@ -10,13 +11,24 @@ python3 runner/trial.py tasks/list-identity/task.json \
     -- python3 -c 'open("starter/Selection.swift", "a").write("// edited\n")'
 ```
 
-The second command needs the task manifest from issue #3. `runs/` is ignored by Git.
-Keep it private.
+`runs/` is ignored by Git. Keep it private.
+
+## Before the agent starts
+
+The task must pass [the manifest validator](../schema/README.md), or no trial is created.
+Then the installed simulator SDK must be at least `minimumSDK`, and an available iOS runtime
+must have the same major and minor version as `simulatorRuntime`. If not, or if Xcode's tools
+cannot be read, the trial ends as `infrastructure-error` without starting the agent.
+
+Record version 2 adds `environment`, which holds `xcodeBuild`, `sdkVersion`, `runtimeVersion`,
+`runtimeBuild`, `swiftVersion` and `architecture`. It is `null` if the tools could not be read.
+The two runtime fields are `null` if no installed runtime matches. The runner does not boot a
+simulator.
 
 ## What the agent gets
 
-It starts in a temporary workspace holding `PROMPT.md` and `starter/`. The starter must match
-its digest and contain no links. The grader, reference and `task.json` are never copied.
+It starts in a temporary workspace holding `PROMPT.md` and `starter/`. The copy
+must match the starter digest. The grader, reference and `task.json` are never copied.
 The agent gets an empty `HOME` and `TMPDIR`, plus `PATH`, `LANG` and `DEVELOPER_DIR` if set.
 No other environment variables are passed on. The workspace is deleted afterward.
 
