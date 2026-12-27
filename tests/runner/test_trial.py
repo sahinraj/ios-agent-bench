@@ -139,6 +139,7 @@ class TrialCase(unittest.TestCase):
         self.assertFalse(self.note.exists(), "the agent ran")
         self.assertIsNone(record["elapsedSeconds"])
         self.assertIsNone(record["candidateDigest"])
+        self.assertIs(record["agentLaunched"], False)
         self.assertIn(detail, json.dumps(self.events()))
         return record
 
@@ -256,6 +257,71 @@ class Environment(TrialCase):
     def test_tool_that_answers_but_fails(self):
         self.broken_tool = "xcodebuild"
         self.assertIsNone(self.assertNotLaunched("toolchain")["environment"])
+
+
+class LaunchEvidence(TrialCase):
+    """agentLaunched must be right on every path, because elapsedSeconds and tokens are not proof."""
+
+    def test_agent_that_ran(self):
+        for index, (agent, status) in enumerate((("fix", "collected"), ("crash", "failed"))):
+            with self.subTest(agent):
+                record = self.run_agent(agent, trial_id=f"t{index}")
+                self.assertEqual((record["status"], record["agentLaunched"]), (status, True))
+
+    def test_command_the_system_refuses_to_start(self):
+        plain = self.scratch / "not-executable"
+        plain.write_text("")
+        for index, command in enumerate((str(self.scratch / "absent"), str(plain), "nul\0byte")):
+            with self.subTest(command):
+                record = trial.run_trial(self.prepare(), self.config, [command], self.out,
+                                         trial_id=f"t{index}")
+                self.assertEnded(record, "invalid", "infrastructure-error")
+                self.assertIs(record["agentLaunched"], False)
+
+    def test_no_workspace(self):
+        with mock.patch.object(tempfile, "mkdtemp", side_effect=OSError("disk full")):
+            record = self.run_agent("look", self.note)
+        self.assertEnded(record, "invalid", "infrastructure-error")
+        self.assertIs(record["agentLaunched"], False)
+
+    def test_runner_failure_while_the_agent_runs(self):
+        def fail(process, *_):
+            process.wait()
+            raise OSError("lost the agent")
+
+        with mock.patch.object(trial, "drive", fail):
+            record = self.run_agent("look", self.note)
+        self.assertTrue(self.note.exists(), "the agent did not run")
+        self.assertEnded(record, "invalid", "infrastructure-error")
+        self.assertIsNone(record["elapsedSeconds"])
+        self.assertIsNone(record["tokens"])
+        self.assertIs(record["agentLaunched"], True)
+
+    def test_runner_failure_after_the_agent_stopped(self):
+        with mock.patch.object(trial, "make_patch", side_effect=OSError("disk full")):
+            record = self.run_agent("fix")
+        self.assertEnded(record, "invalid", "infrastructure-error")
+        self.assertIs(record["agentLaunched"], True)
+
+    def test_start_with_an_unclear_result(self):
+        error = subprocess.SubprocessError("unreadable report from the child")
+        real = subprocess.Popen
+
+        def unclear(command, *args, **options):
+            if command == self.command("idle"):
+                raise error
+            return real(command, *args, **options)
+
+        with mock.patch.object(subprocess, "Popen", unclear):
+            record = self.run_agent("idle")
+        self.assertEnded(record, "invalid", "infrastructure-error")
+        self.assertIsNone(record["agentLaunched"])
+
+    def test_cancelled_before_the_start(self):
+        record = self.run_agent("look", self.note, stop=[signal.SIGINT])
+        self.assertFalse(self.note.exists(), "the agent ran")
+        self.assertEnded(record, "invalid", "cancelled")
+        self.assertIs(record["agentLaunched"], False)
 
 
 class Limits(TrialCase):
@@ -475,9 +541,9 @@ class Lifecycle(TrialCase):
         self.assertEqual(set(record), {
             "schemaVersion", "trialId", "startedAt", "taskId", "taskRevision", "starterDigest",
             "condition", "agentBuild", "model", "reasoning", "skillDigest", "allowedTools",
-            "environmentId", "environment", "system", "runnerDigest", "limits", "elapsedSeconds",
-            "tokens", "cost", "candidateDigest", "violations", "stopReason", "status"})
-        self.assertEqual(record["schemaVersion"], 2)
+            "environmentId", "environment", "system", "runnerDigest", "limits", "agentLaunched",
+            "elapsedSeconds", "tokens", "cost", "candidateDigest", "violations", "stopReason", "status"})
+        self.assertEqual(record["schemaVersion"], 3)
         self.assertEqual((record["taskId"], record["taskRevision"]), ("counter", 4))
         self.assertEqual(record["limits"], {"wallSeconds": 60, "tokens": 5000})
         self.assertNotIn(str(self.scratch), json.dumps(record))
@@ -538,6 +604,7 @@ class CommandLine(TrialCase):
                 self.assertAgentGone()
                 record = json.loads((self.out / "t1/trial.json").read_text())
                 self.assertEnded(record, "invalid", "cancelled")
+                self.assertIs(record["agentLaunched"], True)
                 self.assertEqual(self.events()[-1]["event"], "finished")
 
 

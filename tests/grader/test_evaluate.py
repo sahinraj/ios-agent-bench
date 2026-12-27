@@ -230,12 +230,31 @@ class Refusals(EvaluateCase):
     def test_trial_of_another_task(self):
         self.run_trial(REFERENCE)
         good = json.loads((self.home / "trial.json").read_text())
-        for field, value in {"schemaVersion": 1, "taskId": "other", "taskRevision": 2,
+        for field, value in {"schemaVersion": 4, "taskId": "other", "taskRevision": 2,
                              "starterDigest": "sha256:" + "0" * 64,
                              "environmentId": " "}.items():
             with self.subTest(field):
                 self.set_trial(**{**good, field: value})
                 self.assertRefused(field)
+
+    def test_older_record_versions(self):
+        self.run_trial(REFERENCE)
+        path = self.home / "trial.json"
+        record = json.loads(path.read_text())
+        del record["agentLaunched"]
+        path.write_text(json.dumps({**record, "schemaVersion": 2}))
+        self.assertRefused("schemaVersion 2 does not record whether the agent launched. "
+                           "Run the trial again")
+        del record["environment"]
+        path.write_text(json.dumps({**record, "schemaVersion": 1}))
+        self.assertRefused("schemaVersion 1 .* Run the trial again")
+
+    def test_collected_without_a_launch(self):
+        self.run_trial(REFERENCE)
+        for value in (False, None, 1, "true"):
+            with self.subTest(value):
+                self.set_trial(agentLaunched=value)
+                self.assertRefused("agentLaunched")
 
     def test_missing_or_malformed_trial(self):
         self.run_trial(REFERENCE)

@@ -60,11 +60,17 @@ def module_name(tests):
 
 def read_trial(folder, manifest):
     record = grade.read_json(folder / "trial.json")
-    if not isinstance(record, dict) or record.get("schemaVersion") != 2:
-        raise grade.Unusable("trial.json schemaVersion must be 2")
+    version = record.get("schemaVersion") if isinstance(record, dict) else None
+    if grade.is_integer(version) and version in (1, 2):
+        raise grade.Unusable(f"trial.json schemaVersion {version} does not record whether the "
+                             "agent launched. Run the trial again with the current runner")
+    if not grade.is_integer(version) or version != 3:
+        raise grade.Unusable("trial.json schemaVersion must be 3")
     if record.get("status") != "collected":
         raise grade.Unusable(f"trial.json status is {record.get('status')!r}, not 'collected', "
                              "so there is nothing to build")
+    if record.get("agentLaunched") is not True:
+        raise grade.Unusable("trial.json is 'collected', but agentLaunched is not true")
     for field, wanted in (("taskId", manifest["id"]), ("taskRevision", manifest["revision"]),
                           ("starterDigest", manifest["starterDigest"])):
         if record.get(field) != wanted:
