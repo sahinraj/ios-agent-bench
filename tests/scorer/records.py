@@ -37,14 +37,19 @@ def make_trial(plan, trial_id, status="collected", stop_reason="completed", **fi
     entry = next(t for t in plan["trials"] if trial_id in (t["id"], *t["retryIds"]))
     task = next(t for t in plan["tasks"] if t["id"] == entry["taskId"])
     return {
-        "schemaVersion": 2, "trialId": trial_id, "startedAt": "2027-01-05T10:00:00.000+00:00",
+        "schemaVersion": 3, "trialId": trial_id, "startedAt": "2027-01-05T10:00:00.000+00:00",
         "taskId": task["id"], "taskRevision": task["revision"],
         "starterDigest": task["starterDigest"], "condition": entry["condition"],
         **copy.deepcopy(plan["agent"]), **plan["conditions"][entry["condition"]],
         "environment": dict(ENVIRONMENT), "system": PRIVATE,
         "runnerDigest": plan["runnerDigest"], "limits": dict(task["limits"]),
-        "elapsedSeconds": 12.5, "tokens": 1200, "cost": None, "candidateDigest": digest("f"),
+        "agentLaunched": True, "elapsedSeconds": 12.5, "tokens": 1200, "cost": None, "candidateDigest": digest("f"),
         "violations": [], "stopReason": stop_reason, "status": status, **fields}
+
+
+def version_2(record):
+    """The same trial as the previous runner recorded it."""
+    return {**{k: v for k, v in record.items() if k != "agentLaunched"}, "schemaVersion": 2}
 
 
 def make_evaluation(plan, trial_id, outcome="passed", **fields):

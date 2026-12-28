@@ -349,7 +349,7 @@ def run_trial(path, config, command, out, trial_id=None, stop=()):
             os.fsync(file.fileno())
 
     record = {
-        "schemaVersion": 2,
+        "schemaVersion": 3,
         "trialId": trial_id,
         "startedAt": now(),
         "taskId": manifest["id"],
@@ -361,6 +361,7 @@ def run_trial(path, config, command, out, trial_id=None, stop=()):
         "runnerDigest": "sha256:" + hashlib.sha256(
             pathlib.Path(__file__).read_bytes()).hexdigest(),
         "limits": dict(manifest["limits"]),
+        "agentLaunched": False,  # None only while the operating system starts the agent.
         "elapsedSeconds": None,
         "tokens": None,
         "cost": None,
@@ -387,10 +388,16 @@ def run_trial(path, config, command, out, trial_id=None, stop=()):
         else:
             env = {name: os.environ[name] for name in KEPT_VARIABLES if name in os.environ}
             env.update(HOME=str(temp / "home"), TMPDIR=str(temp / "scratch"))
-            with subprocess.Popen(
+            record["agentLaunched"] = None
+            try:
+                process = subprocess.Popen(
                     command, cwd=workspace, env=env, start_new_session=True,
-                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL) as process:
+                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            except (OSError, ValueError):  # Popen raises these only if the command never ran.
+                record["agentLaunched"] = False
+                raise
+            record["agentLaunched"] = True
+            with process:
                 reason, elapsed = drive(process, manifest["limits"], usage, stop)
             record["elapsedSeconds"] = round(elapsed, 3)
             log("stopped", reason=reason, exitCode=process.returncode, usageError=usage.error)

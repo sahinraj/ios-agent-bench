@@ -76,13 +76,15 @@ Each entry in `trials` counts once, whatever its number of evaluations or retrie
 | `failed` | the grader | `test-failure`, `build-failure`, `timeout` |
 | `failed` | the runner | `agent-timeout`, `token-limit`, `agent-error`, `background-process`, `policy-violation` |
 | `excluded` | the grader | `infrastructure-failure` |
+| `excluded` | the runner, if the agent never launched | `infrastructure-error` |
 | `unresolved` | either | `null` |
 
 `timeout` is the candidate's build or tests running out of time. `agent-timeout` is the agent itself.
 
-Only the grader can confirm an exclusion, because it has a control run. The runner's
-`infrastructure-error` stays unresolved: `trial.json` does not say whether the agent had started,
-and an agent that had could have caused the error.
+The runner's `infrastructure-error` is an exclusion only if `trial.json` says `agentLaunched` is
+`false`. Otherwise it stays unresolved, because an agent that had started could have caused the
+error. Version 2 records do not have that field, so theirs always stay unresolved. Every other
+result counts the same in versions 2 and 3.
 
 A retry appears under its planned attempt, in `retries`. It never changes the attempt's result or
 the counts, even if the attempt was excluded. Problems with a retry go in `retryIssues`, which
@@ -103,7 +105,8 @@ Any entry in `issues` sets `status` to `incomplete`, and every score and overall
   records name the planned attempt is one case.
 - `unplanned-trial`: a folder is not in the plan.
 - `cancelled`: someone stopped the attempt. That is not an infrastructure failure.
-- `unconfirmed-exclusion`: the runner recorded an infrastructure error.
+- `unconfirmed-exclusion`: the runner recorded an infrastructure error, and nothing shows that it
+  came before the agent launched.
 
 An evaluation folder without `evaluation.json` was interrupted. Evaluate the trial again to resolve
 it. The interrupted one stays in the report's history.

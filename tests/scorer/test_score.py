@@ -58,6 +58,10 @@ class ScoreCase(unittest.TestCase):
         self.assertIsNone(report["comparison"]["sensitivityDifference"])
 
 
+# What the runner records when it stops before it measures anything.
+NEVER_MEASURED = {"elapsedSeconds": None, "tokens": None, "candidateDigest": None}
+
+
 class Scores(ScoreCase):
     def test_tasks_weigh_the_same_whatever_their_number_of_attempts(self):
         self.plan = make_plan(planned("a1", "alpha"), planned("b1", "beta"),
@@ -468,17 +472,83 @@ class Trials(ScoreCase):
         self.assertBlocked(report, "cancelled")
         self.assertEqual(report["conditions"]["baseline"]["counts"]["excluded"], 0)
 
-    def test_runner_infrastructure_errors_are_unconfirmed(self):
+    def add_runner_error(self, launched, change=dict, **fields):
+        self.reset()
+        self.add("a1", status="invalid", stop_reason="infrastructure-error",
+                 agentLaunched=launched, **fields)
+        path = self.runs / "a1/trial.json"
+        path.write_text(json.dumps(change(json.loads(path.read_text()))))
+
+    def test_runner_error_before_the_launch_is_excluded(self):
+        self.plan = make_plan(planned("a1"), planned("a2"))
+        for environment in (records.ENVIRONMENT, None):
+            with self.subTest(environment):
+                self.add_runner_error(False, environment=environment, **NEVER_MEASURED)
+                self.add("a2", "passed")
+                report = self.score()
+                baseline = report["conditions"]["baseline"]
+                self.assertEqual(report["status"], "complete", report["issues"])
+                self.assertEqual((baseline["score"], baseline["sensitivityScore"]), (1.0, 0.5))
+                self.assertEqual(baseline["counts"]["outcomes"],
+                                 {"infrastructure-error": 1, "passed": 1})
+
+    def test_runner_errors_without_a_confirmed_launch_state(self):
         """Empty usage does not prove that the agent never started."""
-        never_measured = {"elapsedSeconds": None, "tokens": None, "candidateDigest": None}
-        for fields in ({}, never_measured, {**never_measured, "environment": None}):
-            with self.subTest(fields):
-                self.reset()
-                self.add("a1", status="invalid", stop_reason="infrastructure-error", **fields)
+        for launched, change, fields in (
+                (True, dict, {}), (True, dict, NEVER_MEASURED), (None, dict, NEVER_MEASURED),
+                (False, records.version_2, NEVER_MEASURED),
+                (False, records.version_2, {**NEVER_MEASURED, "environment": None})):
+            with self.subTest(launched=launched, change=change, fields=fields):
+                self.add_runner_error(launched, change, **fields)
                 report = self.score()
                 self.assertBlocked(report, "unconfirmed-exclusion")
                 counts = report["conditions"]["baseline"]["counts"]
                 self.assertEqual((counts["excluded"], counts["unresolved"]), (0, 1))
+
+    def test_cancelled_before_the_launch_is_not_excluded(self):
+        self.add("a1", status="invalid", stop_reason="cancelled", agentLaunched=False,
+                 **NEVER_MEASURED)
+        self.assertBlocked(self.score(), "cancelled")
+
+    def test_launch_marker_that_contradicts_the_record(self):
+        for launched in (False, None, 0, 1, "false"):
+            for fields in ({}, {"status": "failed", "stop_reason": "wall-limit"}):
+                with self.subTest(launched=launched, fields=fields):
+                    self.reset()
+                    self.add("a1", *([] if fields else ["passed"]), agentLaunched=launched, **fields)
+                    self.assertBlocked(self.score(), "invalid-evidence")
+        for launched in (0, 1, "false"):
+            with self.subTest(launched=launched):
+                self.add_runner_error(launched, **NEVER_MEASURED)
+                self.assertBlocked(self.score(), "invalid-evidence")
+        for name, value in {"elapsedSeconds": 1.5, "tokens": 0, "candidateDigest": digest("f"),
+                            "cost": {"amount": "0", "currency": "USD"},
+                            "violations": ["x"]}.items():
+            with self.subTest(name):
+                self.add_runner_error(False, **{**NEVER_MEASURED, name: value})
+                self.assertBlocked(self.score(), "invalid-evidence")
+
+    def test_launch_marker_belongs_to_version_3(self):
+        self.add("a1", "passed")
+        self.rewrite("a1/trial.json", lambda record: record.pop("agentLaunched"))
+        self.assertBlocked(self.score(), "invalid-evidence")
+        self.rewrite("a1/trial.json", lambda record: record.update(
+            schemaVersion=2, agentLaunched=True))
+        self.assertBlocked(self.score(), "invalid-evidence")
+
+    def test_version_2_results_still_count(self):
+        for outcomes, fields, result in (
+                (["passed"], {}, "passed"), (["test-failure"], {}, "failed"),
+                (["infrastructure-failure"], {}, "excluded"),
+                ([], {"status": "failed", "stop_reason": "wall-limit"}, "failed")):
+            with self.subTest(result=result, fields=fields):
+                self.reset()
+                records.write(self.runs / "a1",
+                              records.version_2(make_trial(self.plan, "a1", **fields)),
+                              *(make_evaluation(self.plan, "a1", o) for o in outcomes))
+                report = self.score()
+                self.assertEqual(report["status"], "complete", report["issues"])
+                self.assertEqual(report["trials"][0]["result"], result)
 
     def test_trial_that_does_not_match_the_plan(self):
         for field, value in {

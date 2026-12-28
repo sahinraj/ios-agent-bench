@@ -1,4 +1,4 @@
-# Offline trial runner, record version 2
+# Offline trial runner, record version 3
 
 Runs one agent attempt at one task and records how it ended. It does not grade and it
 makes no network calls. It needs a Mac with Xcode, the simulator runtime the task names, Git
@@ -20,9 +20,8 @@ Then the installed simulator SDK must be at least `minimumSDK`, and an available
 must have the same major and minor version as `simulatorRuntime`. If not, or if Xcode's tools
 cannot be read, the trial ends as `infrastructure-error` without starting the agent.
 
-Record version 2 adds `environment`, which holds `xcodeBuild`, `sdkVersion`, `runtimeVersion`,
-`runtimeBuild`, `swiftVersion` and `architecture`. It is `null` if the tools could not be read.
-The two runtime fields are `null` if no installed runtime matches. The runner does not boot a
+`environment` holds `xcodeBuild`, `sdkVersion`, `runtimeVersion`, `runtimeBuild`,
+`swiftVersion` and `architecture`. It is `null` if the tools could not be read. The two runtime fields are `null` if no installed runtime matches. The runner does not boot a
 simulator.
 
 ## What the agent gets
@@ -71,10 +70,26 @@ Violations are any added, deleted or changed file outside `editable`, and an edi
 was deleted, made executable, replaced by a link or grown past 1 MiB. At most 50 are listed.
 Empty folders are ignored because a patch cannot carry them.
 
+`agentLaunched` says whether the agent's process started. The runner sets it around the launch
+itself, so it does not depend on elapsed time or usage, which can both be missing after a launch:
+
+| `agentLaunched` | Meaning |
+|---|---|
+| `false` | It never started. The runner stopped first, or the system refused to start the command. |
+| `true` | It started, even if the runner failed later or the trial was cancelled. |
+| `null` | The runner tried to start it and cannot tell what happened. Treat it as unknown. |
+
+It is `true` for every `collected` or `failed` trial. An `infrastructure-error` is confirmed to have
+happened before the launch only if this is `false`.
+
+Version 2 added `environment` and version 3 added `agentLaunched`, which every new record has. The
+evaluator still accepts a `collected` version 2 record, because its agent must have run. It refuses
+version 1, which has no toolchain evidence, so run those trials again.
+
 The remaining fields copy the task revision and the `--config` file, then add the runner digest,
 operating system, elapsed seconds and usage. `candidateDigest` uses the manifest's starter
 digest format and covers the starter with the allowed edits applied. It is `null` if
-the agent never ran.
+the agent never ran, or if the runner failed before computing it.
 
 The command exits 0 for `collected`, 1 for `failed`, 3 for `invalid` and 2 if the request
 was unusable and no trial was created.
