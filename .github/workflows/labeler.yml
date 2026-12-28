@@ -44,7 +44,8 @@ jobs:
           def labels_for(paths):
               found = set()
               for path in paths:
-                  if path.startswith(".github/") or path == "scripts/land":
+                  if path.startswith((".github/", ".githooks/", "scripts/",
+                                      "tests/land/", "tests/labeler/")):
                       found.add("ci")
                   if path.startswith(("schema/", "tests/schema/")):
                       found.add("schema")
@@ -52,6 +53,8 @@ jobs:
                       found.add("grader")
                   if path.startswith(("runner/", "tests/runner/")):
                       found.add("runner")
+                  if path.startswith(("scorer/", "tests/scorer/")):
+                      found.add("scorer")
                   if path.startswith("tasks/"):
                       found.add("task")
                   if path.startswith("docs/") or ("/" not in path and path.endswith(".md")):
