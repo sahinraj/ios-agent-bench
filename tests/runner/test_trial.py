@@ -521,6 +521,26 @@ class Lifecycle(TrialCase):
         self.addCleanup(lambda: os.kill(int(self.note.read_text().split()[1]), signal.SIGKILL))
         self.assertEnded(self.run_agent("escape", self.note), "failed", "background-process")
 
+    def test_unfinished_line_from_an_escaped_process(self):
+        """Output that is still open can end mid-report, which is not the agent's error."""
+        for index, (text, reason, tokens) in enumerate((
+                ('usage: {"tokens": 12', "background-process", None),
+                ('usage: {"tokens": 12}', "background-process", 12),
+                ('usage: {"tokens": 5001}', "token-limit", 5001),
+                ('usage: soon\nusage: {"tokens": 12', "agent-error", None))):
+            with self.subTest(text):
+                note = self.scratch / f"note{index}"
+                self.addCleanup(
+                    lambda note=note: os.kill(int(note.read_text().split()[1]), signal.SIGKILL))
+                code = (f"spawn({str(note)!r}, start_new_session=True); "
+                        f"sys.stdout.write({text!r})")
+                record = self.run_agent("python", code, trial_id=f"t{index}")
+                self.assertEnded(record, "failed", reason)
+                self.assertEqual(record["tokens"], tokens)
+
+    def test_unfinished_report_at_the_end_of_output(self):
+        self.assertEnded(self.run_agent("say", 'usage: {"tokens": 12'), "failed", "agent-error")
+
     def test_used_trial_id_is_refused(self):
         self.run_agent("fix")
         before = {p.name: p.read_bytes() for p in (self.out / "t1").iterdir()}

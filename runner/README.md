@@ -48,6 +48,9 @@ usage, recorded as `null`, and its token limit cannot be enforced. A malformed o
 report ends the trial as `agent-error`, and so does a `null` cost after a known one. A report
 that leaves out the cost keeps the last one.
 
+If an escaped process still holds the output open, a last line with no newline may be half
+written. It counts if it is a usable report, and otherwise the trial ends as `background-process`.
+
 ## Output
 
 Each trial writes to `<out>/<trial id>/`. A used ID is refused, so a retry needs a new one.

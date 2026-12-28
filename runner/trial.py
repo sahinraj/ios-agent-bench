@@ -242,6 +242,13 @@ class Usage:
             return
         self.tokens, self.cost = tokens, cost
 
+    def finish(self, ended):
+        """Read a last line without a newline. It is only half written if output has not ended."""
+        error = self.error
+        self.read(self.pending)
+        if not ended:
+            self.error = error
+
     def check_cost(self, cost):
         if set(cost) != {"amount", "currency"}:
             raise ValueError("cost needs an amount and a currency")
@@ -303,7 +310,7 @@ def drive(process, limits, usage, stop):
         while open_output and time.monotonic() < drain_until:
             open_output = pump(POLL_SECONDS)
     if not reason:
-        usage.read(usage.pending)
+        usage.finish(ended=not open_output)
         reason = limit_reached()
     if not reason and process.returncode != 0:
         reason = "agent-error"
