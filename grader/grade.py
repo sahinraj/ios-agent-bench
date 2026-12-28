@@ -224,7 +224,11 @@ def judge_run(folder, run, required):
 
 def grade(task_path, candidate_path, control_path):
     """Return the verdict. Raises Unusable only when the task manifest itself is unusable."""
-    task = read_task(task_path)
+    return adjudicate(read_task(task_path), candidate_path, control_path)
+
+
+def adjudicate(task, candidate_path, control_path):
+    """Return the verdict for a manifest that read_task has already accepted."""
     runs, judged = {}, {}
     for label, path in (("candidate", candidate_path), ("control", control_path)):
         folder = pathlib.Path(path)

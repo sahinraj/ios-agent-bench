@@ -274,7 +274,8 @@ def evaluate(path, home):
         "candidateDigest": record["candidateDigest"],
         "graderDigest": grader_digest,
         "referenceDigest": reference_digest,
-        "verdict": grade.grade(path, folder / "candidate", folder / "control"),
+        # Not grade.grade, which would read task.json again after candidate code has run.
+        "verdict": grade.adjudicate(manifest, folder / "candidate", folder / "control"),
     })
     return folder
 

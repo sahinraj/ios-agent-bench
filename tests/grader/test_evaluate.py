@@ -239,6 +239,35 @@ class Checkout(EvaluateCase):
         for files in (tested[0][0], *(tests for _, tests in tested)):
             self.assertNotIn(b"edited during", b"".join(files.values()))
 
+    def test_verdict_uses_the_manifest_the_evaluation_started_with(self):
+        """Candidate code runs before the verdict, so task.json is not read again."""
+        path = self.task / "task.json"
+        original = path.read_text()
+        manifest = json.loads(original)
+        edits = {
+            "requiredTests": {**manifest, "requiredTests": manifest["requiredTests"][:1]},
+            "simulatorRuntime": {**manifest, "simulatorRuntime": "18.0"},
+            "minimumSDK": {**manifest, "minimumSDK": "27.0"},
+            "revision": {**manifest, "revision": 2}}
+        texts = {**{name: json.dumps(edit) for name, edit in edits.items()},
+                 "malformed": "{", "deleted": None}
+        record_run = evaluate.record_run
+        for source, outcome in ((REFERENCE, "passed"), (None, "test-failure")):
+            for name, text in texts.items():
+                with self.subTest(name, outcome=outcome):
+                    path.write_text(original)
+                    shutil.rmtree(self.home, ignore_errors=True)
+                    self.run_trial(source)
+
+                    def run_then_edit(*args):
+                        record_run(*args)
+                        path.unlink(missing_ok=True) if text is None else path.write_text(text)
+                    with mock.patch.object(evaluate, "record_run", run_then_edit):
+                        _, evaluation = self.assertOutcome(outcome)
+                    verdict = evaluation["verdict"]
+                    self.assertEqual(verdict["taskRevision"], manifest["revision"])
+                    self.assertEqual(set(verdict["tests"]), set(manifest["requiredTests"]))
+
     def test_module_comes_from_the_tests(self):
         tests = self.task / "grader/SelectionTests.swift"
         for text, usable in (("@testable import One\n", True), ("import XCTest\n", False),
