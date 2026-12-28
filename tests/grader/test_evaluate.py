@@ -209,6 +209,26 @@ class Checkout(EvaluateCase):
         verdict = json.loads((first / "evaluation.json").read_text())["verdict"]
         self.assertEqual(verdict["outcome"], "passed")
 
+    def test_digests_are_of_the_files_that_were_tested(self):
+        """The task's files can change during the builds, which take many minutes."""
+        self.run_trial(REFERENCE)
+        folders = {"graderDigest": self.task / "grader", "referenceDigest": self.task / "reference"}
+        before = {name: validate.starter_digest(folder) for name, folder in folders.items()}
+        record_run, tested = evaluate.record_run, []
+
+        def edit_then_run(folder, manifest, sources, tests, *rest):
+            for path in (*folders["graderDigest"].iterdir(), *folders["referenceDigest"].iterdir()):
+                path.write_text(path.read_text() + "// edited during the evaluation\n")
+            tested.append((sources, tests))
+            record_run(folder, manifest, sources, tests, *rest)
+        with mock.patch.object(evaluate, "record_run", edit_then_run):
+            _, evaluation = self.evaluate()
+        self.assertEqual({name: evaluation[name] for name in folders}, before)
+        for name, folder in folders.items():
+            self.assertNotEqual(validate.starter_digest(folder), before[name])
+        for files in (tested[0][0], *(tests for _, tests in tested)):
+            self.assertNotIn(b"edited during", b"".join(files.values()))
+
     def test_module_comes_from_the_tests(self):
         tests = self.task / "grader/SelectionTests.swift"
         for text, usable in (("@testable import One\n", True), ("import XCTest\n", False),

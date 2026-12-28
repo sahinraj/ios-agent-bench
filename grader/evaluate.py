@@ -49,6 +49,14 @@ def read_files(root):
     return files
 
 
+def digest(files):
+    """Return the digest schema/validate.py gives a directory holding these files."""
+    with tempfile.TemporaryDirectory(prefix="evaluate-") as scratch:
+        root = pathlib.Path(scratch).resolve() / "files"
+        trial.write_tree(root, files)
+        return validate.starter_digest(root)
+
+
 def module_name(tests):
     """Return the module the task's tests import. The manifest does not name it."""
     source = b"\n".join(data for name, data in tests.items() if name.endswith(".swift"))
@@ -246,6 +254,8 @@ def evaluate(path, home):
     if environment != record.get("environment"):
         raise grade.Unusable(f"this toolchain is not the trial's: {json.dumps(environment)} here, "
                              f"{json.dumps(record.get('environment'))} in trial.json")
+    # Taken from what is tested below, since the task's files could change during the builds.
+    grader_digest, reference_digest = digest(tests), digest(reference)
     folder = new_folder(home)
     started = trial.now()
     # The control goes first, so candidate code has not run on this machine yet.
@@ -256,8 +266,8 @@ def evaluate(path, home):
         "trialId": record["trialId"],
         "startedAt": started,
         "candidateDigest": record["candidateDigest"],
-        "graderDigest": validate.starter_digest(task / manifest["grader"]),
-        "referenceDigest": validate.starter_digest(task / manifest["reference"]),
+        "graderDigest": grader_digest,
+        "referenceDigest": reference_digest,
         "verdict": grade.grade(path, folder / "candidate", folder / "control"),
     })
     return folder
