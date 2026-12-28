@@ -128,6 +128,22 @@ class PathRejection(ManifestCase):
                     self.path = self.scratch / start / "real/list-identity/task.json"
                     self.assertEqual(validate.check(self.path), [])
 
+    def test_parent_steps_that_leave_or_stay_inside_the_repository(self):
+        """A relative path to a Mac's temporary folder leaves the repository, then meets /var."""
+        (self.scratch / "repo/real").mkdir(parents=True)
+        shutil.copytree(self.task, self.scratch / "repo/real/list-identity")
+        (self.scratch / "repo/tasks").symlink_to("real", True)
+        (self.scratch / "var").symlink_to(".", True)
+        with mock.patch.object(validate, "REPOSITORY", self.scratch / "repo"):
+            for path in ("repo/../var/list-identity", "repo/real/../../var/list-identity",
+                         "repo/real/../real/list-identity"):
+                with self.subTest(path):
+                    self.assertEqual(validate.check(self.scratch / path / "task.json"), [])
+            for path in ("repo/real/../tasks/list-identity", "repo/../repo/tasks/list-identity"):
+                with self.subTest(path):
+                    self.path = self.scratch / path / "task.json"
+                    self.assertRejected("task.json", "symlink")
+
     def test_oversized_files(self):
         for name, field in (("README.md", "prompt"), ("starter/Selection.swift", "starter"),
                             ("grader/SelectionTests.swift", "grader"),

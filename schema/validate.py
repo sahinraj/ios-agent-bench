@@ -237,7 +237,10 @@ def linked_parent(task):
 
     Links at or above the repository are the machine's own, such as /tmp on a Mac.
     """
-    links = []
+    parts, links = task.parts, []
+    if ".." in parts:  # The path may enter the repository and leave it again.
+        end = len(parts) - parts[::-1].index("..")
+        task = pathlib.Path(*parts[:end]).resolve().joinpath(*parts[end:])
     for folder in task.parents:
         if folder.samefile(REPOSITORY):
             return links[0] if links else None
