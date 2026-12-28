@@ -28,8 +28,10 @@ VERSION = re.compile(r"[0-9]+(\.[0-9]+){1,2}")
 FAILURES = {"build-failed": "build-failure", "timed-out": "timeout"}
 
 
-# The parts of a test case that ran and so must have a result, unlike notes such as attachments.
-ATTEMPTS = ("Test Case", "Repetition", "Arguments", "Device")
+# The node types in xcresulttool's schemas 0.1.0 and 0.2.0 that describe a test case and can lack
+# a result. Any other type inside a test case is an attempt at it, so it needs one.
+NOTES = ("Failure Message", "Source Code Reference", "Attachment", "Expression", "Test Value",
+         "Runtime Warning", "Skip Message", "Expected Failure")
 
 
 class Unusable(Exception):
@@ -133,7 +135,7 @@ def children(node):
 
 def nested_results(node):
     """Every result recorded for a test case, including each retry, argument and device."""
-    if "result" in node or node.get("nodeType") in ATTEMPTS:
+    if "result" in node or node.get("nodeType") not in NOTES:
         yield node.get("result")
     for child in children(node):
         yield from nested_results(child)

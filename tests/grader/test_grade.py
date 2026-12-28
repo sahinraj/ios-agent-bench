@@ -102,6 +102,15 @@ class Scored(GraderCase):
         self.edit_cases(lambda cases: cases[0].update(children=[{**note, "children": [note]}]))
         self.assertOutcome("passed", True)
 
+    def test_every_kind_of_note_may_lack_a_result(self):
+        for name in ("Failure Message", "Source Code Reference", "Attachment", "Expression",
+                     "Test Value", "Runtime Warning", "Skip Message", "Expected Failure"):
+            for fields in ({}, {"children": []}):
+                with self.subTest(name, fields=fields):
+                    note = {"nodeType": name, "name": "x", **fields}
+                    self.edit_cases(lambda cases: cases[0].update(children=[note]))
+                    self.assertOutcome("passed", True)
+
     def test_failure_nested_in_a_note_still_counts(self):
         attempt = {"nodeType": "Repetition", "name": "First Run", "result": "Failed"}
         note = {"nodeType": "Attachment", "name": "Screenshot", "children": [attempt]}
@@ -177,9 +186,10 @@ class ExecutionEvidence(GraderCase):
     def test_missing_results_are_not_passes(self):
         for child in ({"nodeType": "Attachment", "result": None},
                       {"nodeType": "Repetition", "result": None}, {"nodeType": "Repetition"},
-                      {"nodeType": "Repetition", "children": []},
-                      {"nodeType": "Arguments", "children": []},
-                      {"nodeType": "Device", "children": []}):
+                      *({"nodeType": name, "children": nested}
+                        for name in ("Repetition", "Arguments", "Device", "Test Case Run",
+                                     "Test Plan Configuration", "Something New", None)
+                        for nested in ([], [{"nodeType": "Failure Message", "name": "x"}]))):
             with self.subTest(child=child):
                 self.edit_cases(lambda cases: cases[0].update(children=[child]))
                 self.assertInvalid("no usable result")
