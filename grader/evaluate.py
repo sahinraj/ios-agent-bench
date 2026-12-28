@@ -82,8 +82,14 @@ def read_trial(folder, manifest):
         raise grade.Unusable("trial.json is 'collected', but agentLaunched is not true")
     for field, wanted in (("taskId", manifest["id"]), ("taskRevision", manifest["revision"]),
                           ("starterDigest", manifest["starterDigest"])):
-        if record.get(field) != wanted:
+        # The type matters too, because Python calls 1, 1.0 and true equal.
+        if type(record.get(field)) is not type(wanted) or record[field] != wanted:
             raise grade.Unusable(f"trial.json {field} does not match the task")
+    for field, wanted in (("stopReason", "completed"), ("violations", [])):
+        if record.get(field) != wanted:
+            raise grade.Unusable(f"trial.json is 'collected', but {field} is not {wanted!r}")
+    if not isinstance(record.get("candidateDigest"), str):
+        raise grade.Unusable("trial.json is 'collected', but candidateDigest is not a string")
     if not trial.is_text(record.get("environmentId")):
         raise grade.Unusable("trial.json environmentId must be a non-empty string")
     return record

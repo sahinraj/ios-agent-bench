@@ -257,6 +257,26 @@ class Refusals(EvaluateCase):
                 self.set_trial(**{**good, field: value})
                 self.assertRefused(field)
 
+    def test_collected_trial_that_contradicts_itself(self):
+        self.run_trial(REFERENCE)
+        path = self.home / "trial.json"
+        good = json.loads(path.read_text())
+        for version in (2, 3):
+            record = {**good, "schemaVersion": version}
+            if version == 2:
+                del record["agentLaunched"]
+            for field, values in {"taskRevision": (True, 1.0, "1", None),
+                                  "stopReason": ("wall-limit", None),
+                                  "violations": (["x"], None, False),
+                                  "candidateDigest": (None, 1)}.items():
+                for value in values:
+                    with self.subTest(version=version, field=field, value=value):
+                        path.write_text(json.dumps({**record, field: value}))
+                        self.assertRefused(field)
+                with self.subTest(version=version, missing=field):
+                    path.write_text(json.dumps({k: v for k, v in record.items() if k != field}))
+                    self.assertRefused(field)
+
     def test_older_record_versions(self):
         self.run_trial(REFERENCE)
         path = self.home / "trial.json"
