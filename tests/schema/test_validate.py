@@ -133,13 +133,16 @@ class PathRejection(ManifestCase):
         (self.scratch / "repo/real").mkdir(parents=True)
         shutil.copytree(self.task, self.scratch / "repo/real/list-identity")
         (self.scratch / "repo/tasks").symlink_to("real", True)
+        (self.scratch / "repo/alias").symlink_to("real/list-identity", True)
         (self.scratch / "var").symlink_to(".", True)
         with mock.patch.object(validate, "REPOSITORY", self.scratch / "repo"):
             for path in ("repo/../var/list-identity", "repo/real/../../var/list-identity",
                          "repo/real/../real/list-identity"):
                 with self.subTest(path):
                     self.assertEqual(validate.check(self.scratch / path / "task.json"), [])
-            for path in ("repo/real/../tasks/list-identity", "repo/../repo/tasks/list-identity"):
+            for path in ("repo/real/../tasks/list-identity", "repo/../repo/tasks/list-identity",
+                         "repo/alias/../list-identity", "repo/tasks/../real/list-identity",
+                         "repo/tasks/../../repo/real/list-identity", "var/repo/tasks/list-identity"):
                 with self.subTest(path):
                     self.path = self.scratch / path / "task.json"
                     self.assertRejected("task.json", "symlink")

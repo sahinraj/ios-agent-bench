@@ -25,9 +25,9 @@ relative to the task directory.
 [task.schema.json](task.schema.json) defines fields, types and limits. The validator also checks that:
 
 - No path in the manifest is absolute, hidden, passes through a symlink or uses dot segments.
-- The task directory is not a symlink. If it is in this repository, neither is any directory
-  between it and the repository. Links further up are allowed, because `/tmp` and `/var` are
-  links on a Mac. For a task outside this repository, directories above it are not checked.
+- The task directory is not a symlink, and the path given for it goes through no symlink inside
+  this repository, even one before a `..`. Links at or above the repository are allowed, because
+  `/tmp` and `/var` are links on a Mac. Folders outside this repository are not checked.
 - Task files are regular, not executable and at most 1 MiB each. No two names inside
   the starter, grader or reference differ only by case.
 - `id` matches the task directory, and no two manifests in one run share an `id`.

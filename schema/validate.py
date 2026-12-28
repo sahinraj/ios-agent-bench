@@ -233,19 +233,20 @@ def refuse_constant(name):
 
 
 def linked_parent(task):
-    """Return the first symlink between a task directory and this repository, if it is inside.
+    """Return the first symlink inside this repository that the path to a task goes through.
 
     Links at or above the repository are the machine's own, such as /tmp on a Mac.
     """
-    parts, links = task.parts, []
-    if ".." in parts:  # The path may enter the repository and leave it again.
-        end = len(parts) - parts[::-1].index("..")
-        task = pathlib.Path(*parts[:end]).resolve().joinpath(*parts[end:])
-    for folder in task.parents:
-        if folder.samefile(REPOSITORY):
-            return links[0] if links else None
-        if folder.is_symlink():
-            links.append(folder)
+    folder = pathlib.Path(task.anchor)  # Always the real folder, so ".." is its parent.
+    for part in task.parts[1:]:
+        if part == "..":
+            folder = folder.parent
+            continue
+        step = folder / part
+        if step.is_symlink() and any(
+                parent.samefile(REPOSITORY) for parent in (folder, *folder.parents)):
+            return step
+        folder = step.resolve()
     return None
 
 
