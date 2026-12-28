@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CALIBRATION = ROOT / "tasks/list-identity"
@@ -111,6 +112,21 @@ class PathRejection(ManifestCase):
         self.task.rename(self.scratch / "elsewhere")
         self.task.symlink_to(self.scratch / "elsewhere", True)
         self.assertRejected("task.json", "symlink")
+
+    def test_symlinked_parent_inside_the_repository(self):
+        """Links above the repository are fine. On a Mac, /tmp and /var are links."""
+        (self.scratch / "repo/real").mkdir(parents=True)
+        self.task.rename(self.scratch / "repo/real/list-identity")
+        (self.scratch / "repo/tasks").symlink_to("real", True)
+        (self.scratch / "link").symlink_to("repo", True)
+        for root in ("repo", "link"):
+            for start in ("repo", "link"):
+                with self.subTest(root=root, start=start), mock.patch.object(
+                        validate, "REPOSITORY", self.scratch / root):
+                    self.path = self.scratch / start / "tasks/list-identity/task.json"
+                    self.assertRejected("task.json", "symlink")
+                    self.path = self.scratch / start / "real/list-identity/task.json"
+                    self.assertEqual(validate.check(self.path), [])
 
     def test_oversized_files(self):
         for name, field in (("README.md", "prompt"), ("starter/Selection.swift", "starter"),

@@ -16,6 +16,7 @@ import stat
 import sys
 
 SCHEMA = json.loads(pathlib.Path(__file__).with_name("task.schema.json").read_text("utf-8"))
+REPOSITORY = pathlib.Path(__file__).resolve().parents[1]
 MAX_FILE_BYTES = 1 << 20
 SAFE_PATH = SCHEMA["$defs"]["path"]["pattern"]
 KEYWORDS = {
@@ -231,6 +232,20 @@ def refuse_constant(name):
     raise ValueError(f"{name} is not a JSON number")
 
 
+def linked_parent(task):
+    """Return the first symlink between a task directory and this repository, if it is inside.
+
+    Links at or above the repository are the machine's own, such as /tmp on a Mac.
+    """
+    links = []
+    for folder in task.parents:
+        if folder.samefile(REPOSITORY):
+            return links[0] if links else None
+        if folder.is_symlink():
+            links.append(folder)
+    return None
+
+
 def inspect(path):
     """Return (manifest, errors). The manifest is None unless it is a JSON object."""
     path = pathlib.Path(path).absolute()
@@ -240,6 +255,9 @@ def inspect(path):
         _, reason = locate(path.parent, path.name, directory=False)
         if reason:
             return None, [f"task.json: {reason}"]
+        link = linked_parent(path.parent)
+        if link:
+            return None, [f"task.json: {link.name!r} above its task directory is a symlink"]
         manifest = json.loads(path.read_bytes().decode("utf-8"),
                               object_pairs_hook=unique_keys, parse_constant=refuse_constant)
         if type(manifest) is not dict:
