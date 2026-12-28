@@ -97,9 +97,10 @@ Any entry in `issues` sets `status` to `incomplete`, and every score and overall
 
 - `missing-record`: a trial has no record or no finished evaluation, a number is missing from its
   evaluations, or its last evaluation was interrupted.
-- `invalid-evidence`: a record is malformed or contradicts itself, or the grader said `invalid`.
-- `mismatch`: a record differs from the plan or from the trial it belongs to, or one task's trials
-  ran in different environments.
+- `invalid-evidence`: a record cannot be read, is malformed or contradicts itself, or the grader
+  said `invalid`.
+- `mismatch`: a record differs from the plan or from the trial it belongs to, an evaluation started
+  before its trial, or one task's trials ran in different environments.
 - `conflicting-evaluations`: evaluations of one trial have different outcomes.
 - `duplicate-trial`: two folders claim one ID, by name or in their records. A retry whose
   records name the planned attempt is one case.

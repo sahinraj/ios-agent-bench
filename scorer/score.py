@@ -10,7 +10,6 @@ import collections
 import datetime
 import hashlib
 import json
-import os
 import pathlib
 import re
 import sys
@@ -165,12 +164,21 @@ def read_plan(path):
 
 # One trial
 
+def present(path):
+    """Whether anything has this name. Raises OSError if the folder does not let us see."""
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    return True
+
+
 def read_record(path):
     try:
         return grade.read_json(path)
     except grade.Unusable as error:
-        code = "invalid-evidence" if path.is_symlink() or path.exists() else "missing-record"
-        raise Problem(code, str(error)) from None
+        raise Problem("invalid-evidence" if present(path) else "missing-record",
+                      str(error)) from None
 
 
 def is_environment(value):
@@ -252,7 +260,10 @@ def check_evaluation(evaluation, record, task):
     for name, value in (("taskId", task["id"]), ("taskRevision", task["revision"])):
         require(same(verdict[name], value), f"the verdict's {name} does not match the plan",
                 "mismatch")
-    require(instant(evaluation["startedAt"]), "evaluation.json startedAt is not usable")
+    started = instant(evaluation["startedAt"])
+    require(started, "evaluation.json startedAt is not usable")
+    require(started >= instant(record["startedAt"]), "the evaluation started before its trial",
+            "mismatch")
 
     outcome, tests = verdict["outcome"], verdict["tests"]
     require(type(outcome) is str and outcome in ELIGIBLE
@@ -295,7 +306,7 @@ def read_evaluations(folder, record, task):
         history.append(item)
         try:
             require(is_plain_folder(path), "is not a plain folder")
-            if not os.path.lexists(path / "evaluation.json"):
+            if not present(path / "evaluation.json"):
                 item["status"] = "interrupted"  # The evaluator writes the verdict last.
                 continue
             evaluation = grade.read_json(path / "evaluation.json")
@@ -305,6 +316,9 @@ def read_evaluations(folder, record, task):
             continue
         except grade.Unusable as error:
             problems.append(("invalid-evidence", f"evaluation {number}: {error}"))
+            continue
+        except OSError:
+            problems.append(("invalid-evidence", f"evaluation {number}: cannot be read"))
             continue
         verdict = evaluation["verdict"]
         # The verdict's reasons can name tests the candidate chose, so they are not copied.
@@ -370,6 +384,8 @@ def judge(trial_id, folders, plan, entry, task):
                 environment = record["environment"]
     except Problem as problem:
         problems = [(problem.code, problem.detail)]
+    except OSError:  # Its text would hold a local path.
+        problems = [("invalid-evidence", "the trial folder cannot be read")]
     if problems:
         item["reason"] = "; ".join(detail for _, detail in problems)
     return item, problems, environment
@@ -382,11 +398,14 @@ def claimed_ids(folder):
     names = {folder.name}
     if is_plain_folder(folder):
         # A linked evaluation could lead outside the trial, so it says nothing about this folder.
-        evaluations = filter(is_plain_folder, find_evaluations(folder).values())
+        try:
+            evaluations = list(filter(is_plain_folder, find_evaluations(folder).values()))
+        except OSError:
+            evaluations = []
         for path in (folder / "trial.json", *(e / "evaluation.json" for e in evaluations)):
             try:
                 names.add(grade.read_json(path)["trialId"])
-            except (grade.Unusable, KeyError, TypeError):
+            except (grade.Unusable, OSError, KeyError, TypeError):
                 pass  # Reported when the trial itself is judged.
     return {name for name in names if matches(trial.TRIAL_ID, name)}
 
