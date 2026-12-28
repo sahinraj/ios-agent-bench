@@ -1,4 +1,6 @@
 """Offline tests for the step between the runner and the grader. Xcode is fake_xcode.py."""
+import contextlib
+import io
 import json
 import os
 import pathlib
@@ -199,6 +201,14 @@ class Checkout(EvaluateCase):
         last = beat.read_text()
         time.sleep(0.5)
         self.assertEqual(beat.read_text(), last, "the child is still running")
+
+    def test_simulator_that_may_be_left_behind_is_reported(self):
+        for code, warned in ((None, True), (1, True), (0, False)):
+            with self.subTest(code), mock.patch.object(evaluate, "run", return_value=code), \
+                    contextlib.redirect_stderr(io.StringIO()) as errors:
+                evaluate.delete_simulator("SIMULATOR-1", self.scratch)
+                self.assertEqual("could not delete simulator SIMULATOR-1" in errors.getvalue(),
+                                 warned)
 
     def test_evaluating_again_keeps_the_first_record(self):
         self.run_trial(REFERENCE)

@@ -169,7 +169,7 @@ def create_simulator(build):
 def delete_simulator(simulator, folder):
     for action in ("shutdown", "delete"):  # Shutting down fails if it never started.
         code = run(["xcrun", "simctl", action, simulator], 120, folder / f"{action}.log")
-    if code:
+    if code != 0:  # None means that it ran out of time.
         print(f"could not delete simulator {simulator}", file=sys.stderr)
 
 
