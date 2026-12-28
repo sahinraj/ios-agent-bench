@@ -97,6 +97,18 @@ class Scored(GraderCase):
         self.edit_cases(lambda cases: cases[0].update(children=[note]))
         self.assertOutcome("passed", True)
 
+    def test_notes_with_an_empty_list_of_children_are_harmless(self):
+        note = {"nodeType": "Attachment", "name": "Screenshot", "children": []}
+        self.edit_cases(lambda cases: cases[0].update(children=[{**note, "children": [note]}]))
+        self.assertOutcome("passed", True)
+
+    def test_failure_nested_in_a_note_still_counts(self):
+        attempt = {"nodeType": "Repetition", "name": "First Run", "result": "Failed"}
+        note = {"nodeType": "Attachment", "name": "Screenshot", "children": [attempt]}
+        self.set_run(self.candidate, exitCode=65)
+        self.edit_cases(lambda cases: cases[0].update(children=[note]))
+        self.assertOutcome("test-failure", True, "testDeletionAndReinsertion failed")
+
     def test_failure(self):
         self.use_starter(self.candidate)
         verdict = self.assertOutcome("test-failure", True, "SelectionTests/testReorder failed")
@@ -161,6 +173,18 @@ class ExecutionEvidence(GraderCase):
             with self.subTest(result=result):
                 self.edit_cases(lambda cases: cases[0].update(result=result))
                 self.assertInvalid("no usable result")
+
+    def test_missing_results_are_not_passes(self):
+        for child in ({"nodeType": "Attachment", "result": None},
+                      {"nodeType": "Repetition", "result": None}, {"nodeType": "Repetition"},
+                      {"nodeType": "Repetition", "children": []},
+                      {"nodeType": "Arguments", "children": []},
+                      {"nodeType": "Device", "children": []}):
+            with self.subTest(child=child):
+                self.edit_cases(lambda cases: cases[0].update(children=[child]))
+                self.assertInvalid("no usable result")
+        self.edit_cases(lambda cases: (cases[0].pop("children"), cases[0].pop("result")))
+        self.assertInvalid("no usable result")
 
     def test_skipped_attempt_inside_a_pass(self):
         attempt = [{"nodeType": "Repetition", "name": "Retry 1", "result": "Skipped"}]

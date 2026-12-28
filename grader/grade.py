@@ -28,6 +28,10 @@ VERSION = re.compile(r"[0-9]+(\.[0-9]+){1,2}")
 FAILURES = {"build-failed": "build-failure", "timed-out": "timeout"}
 
 
+# The parts of a test case that ran and so must have a result, unlike notes such as attachments.
+ATTEMPTS = ("Test Case", "Repetition", "Arguments", "Device")
+
+
 class Unusable(Exception):
     """Evidence or a task manifest that cannot support any verdict."""
 
@@ -129,11 +133,10 @@ def children(node):
 
 def nested_results(node):
     """Every result recorded for a test case, including each retry, argument and device."""
-    yield node.get("result")
+    if "result" in node or node.get("nodeType") in ATTEMPTS:
+        yield node.get("result")
     for child in children(node):
-        # Notes such as attachments carry no result of their own.
-        if "result" in child or "children" in child:
-            yield from nested_results(child)
+        yield from nested_results(child)
 
 
 def from_simulator(devices, runtime):
