@@ -27,7 +27,8 @@ simulator.
 ## What the agent gets
 
 It starts in a temporary workspace holding `PROMPT.md` and `starter/`. The copy
-must match the starter digest. The grader, reference and `task.json` are never copied.
+must match the starter digest, and the prompt is checked again for links, permissions and size
+before it is copied. The grader, reference and `task.json` are never copied.
 The agent gets an empty `HOME` and `TMPDIR`, plus `PATH`, `LANG` and `DEVELOPER_DIR` if set.
 No other environment variables are passed on. The workspace is deleted afterward.
 
@@ -47,6 +48,9 @@ Other output is discarded, including standard error. An agent that never reports
 usage, recorded as `null`, and its token limit cannot be enforced. A malformed or decreasing
 report ends the trial as `agent-error`, and so does a `null` cost after a known one. A report
 that leaves out the cost keeps the last one.
+
+If an escaped process still holds the output open, a last line with no newline may be half
+written. It counts if it is a usable report, and otherwise the trial ends as `background-process`.
 
 ## Output
 

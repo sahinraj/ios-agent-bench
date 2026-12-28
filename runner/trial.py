@@ -28,7 +28,6 @@ from decimal import Decimal
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "schema"))
 import validate  # noqa: E402
 
-MAX_FILE_BYTES = 1 << 20
 MAX_VIOLATIONS = 50
 MAX_LINE_BYTES = 1 << 16
 DRAIN_SECONDS = 2
@@ -143,8 +142,8 @@ def read_tree(root):
                 yield name, None, "is a link or special file"
             elif info.st_mode & 0o111:
                 yield name, None, "is executable"
-            elif info.st_size > MAX_FILE_BYTES:
-                yield name, None, f"is larger than {MAX_FILE_BYTES} bytes"
+            elif info.st_size > validate.MAX_FILE_BYTES:
+                yield name, None, f"is larger than {validate.MAX_FILE_BYTES} bytes"
             else:
                 yield name, path.read_bytes(), None
         except OSError as error:
@@ -159,8 +158,11 @@ def write_tree(root, files):
 
 
 def export(task, manifest, workspace):
-    """Copy the validated prompt and starter, and return the workspace as {name: bytes}."""
-    files = {"PROMPT.md": (task / manifest["prompt"]).read_bytes()}
+    """Recheck and copy the prompt and starter, and return the workspace as {name: bytes}."""
+    prompt, problem = validate.locate(task, manifest["prompt"], directory=False)
+    if problem:
+        raise ExportError(f"prompt: {problem}")
+    files = {"PROMPT.md": prompt.read_bytes()}
     for name, data, problem in read_tree(task / manifest["starter"]):
         if problem:
             raise ExportError(f"starter: {name!r} {problem}")
@@ -196,9 +198,12 @@ def collect(workspace, exported, editable):
 
 def make_patch(scratch):
     """Return a Git patch, relative to the starter, from scratch/a to scratch/b."""
-    # Ignore the maintainer's Git configuration so the same edit gives the same patch.
+    # Ignore the maintainer's Git configuration, and any repository around the scratch folder,
+    # so the same edit gives the same patch.
+    scratch = scratch.resolve()
     env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(scratch),
-           "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+           "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+           "GIT_CEILING_DIRECTORIES": str(scratch.parent)}
     result = subprocess.run(
         ["git", "diff", "--no-index", "--no-prefix", "--no-ext-diff", "--no-textconv",
          "--no-color", "--binary", "a", "b"],
@@ -238,6 +243,13 @@ class Usage:
             self.error = f"unusable usage report: {type(error).__name__}: {error}"[:300]
             return
         self.tokens, self.cost = tokens, cost
+
+    def finish(self, ended):
+        """Read a last line without a newline. It is only half written if output has not ended."""
+        error = self.error
+        self.read(self.pending)
+        if not ended:
+            self.error = error
 
     def check_cost(self, cost):
         if set(cost) != {"amount", "currency"}:
@@ -300,7 +312,7 @@ def drive(process, limits, usage, stop):
         while open_output and time.monotonic() < drain_until:
             open_output = pump(POLL_SECONDS)
     if not reason:
-        usage.read(usage.pending)
+        usage.finish(ended=not open_output)
         reason = limit_reached()
     if not reason and process.returncode != 0:
         reason = "agent-error"
