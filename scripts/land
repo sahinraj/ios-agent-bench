@@ -8,6 +8,11 @@ import sys
 
 REPO = "sahinraj/ios-agent-bench"
 OWNER = "sahinraj"
+# Keep in step with the required checks in .github/rules/main.json.
+REQUIRED_JOBS = {
+    "verify.yml": ["Repository hygiene", "iOS calibration"],
+    "suites.yml": ["All suites"],
+}
 
 
 def api(path, *args):
@@ -48,18 +53,19 @@ require(head == pr["head"]["sha"], "Head changed")
 require(pr["base"]["sha"] == args.base_sha, "Base changed, review again")
 require(api(f"{root}/compare/{args.base_sha}...{head}")["status"] == "ahead",
         "Update branch and review again")
-runs = api(f"{root}/actions/workflows/verify.yml/runs?event=pull_request&head_sha={head}")
-matching = [run for run in runs["workflow_runs"]
-            if run["head_repository"] and pr["head"]["repo"]
-            and run["head_repository"]["id"] == pr["head"]["repo"]["id"]]
-require(matching, "No matching PR workflow run")
-run = max(matching, key=lambda item: item["id"])
-require(run["conclusion"] == "success", "Latest workflow did not pass")
-jobs = api(run["jobs_url"].replace("https://api.github.com/", ""))["jobs"]
-for name in ["Repository hygiene", "iOS calibration"]:
-    require([j["conclusion"] for j in jobs if j["name"] == name] == ["success"],
-            f"Missing or unsuccessful job: {name}")
-print("Verified CI:", run["html_url"])
+for workflow, names in REQUIRED_JOBS.items():
+    runs = api(f"{root}/actions/workflows/{workflow}/runs?event=pull_request&head_sha={head}")
+    matching = [run for run in runs["workflow_runs"]
+                if run["head_repository"] and pr["head"]["repo"]
+                and run["head_repository"]["id"] == pr["head"]["repo"]["id"]]
+    require(matching, f"No matching PR workflow run: {workflow}")
+    run = max(matching, key=lambda item: item["id"])
+    require(run["conclusion"] == "success", f"Latest workflow did not pass: {workflow}")
+    jobs = api(run["jobs_url"].replace("https://api.github.com/", ""))["jobs"]
+    for name in names:
+        require([j["conclusion"] for j in jobs if j["name"] == name] == ["success"],
+                f"Missing or unsuccessful job: {name}")
+    print("Verified CI:", run["html_url"])
 if not args.land:
     sys.exit(0)
 fresh = api(path)

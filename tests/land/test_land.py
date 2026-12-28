@@ -25,11 +25,13 @@ elif "/statuses/" in path:
 elif "/compare/" in path:
     reply = {{"status": "ahead"}}
 elif "/runs?" in path:
-    reply = {{"workflow_runs": [{{"id": 1, "head_repository": {{"id": 7}}, "conclusion": "success",
-             "html_url": "run", "jobs_url": "https://api.github.com/jobs"}}]}}
-elif path == "jobs":
-    reply = {{"jobs": [{{"name": n, "conclusion": "success"}}
-                     for n in ("Repository hygiene", "iOS calibration")]}}
+    workflow = path.split("/workflows/")[1].split("/")[0]
+    reply = {{"workflow_runs": [{{"id": 1, "head_repository": {{"id": 7}}, "conclusion": conclusion,
+             "html_url": workflow, "jobs_url": "https://api.github.com/jobs/" + workflow}}
+             for conclusion in state["runs"][workflow]]}}
+elif path.startswith("jobs/"):
+    reply = {{"jobs": [{{"name": name, "conclusion": conclusion}}
+                     for name, conclusion in state["jobs"][path[len("jobs/"):]].items()]}}
 else:
     reply = state["pulls"].pop(0) if len(state["pulls"]) > 1 else state["pulls"][0]
     (root / "state.json").write_text(json.dumps(state))
@@ -37,6 +39,9 @@ if reply is None:
     sys.exit("HTTP 405")
 print(json.dumps(reply))
 """
+RUNS = {"verify.yml": ["success"], "suites.yml": ["success"]}
+JOBS = {"verify.yml": {"Repository hygiene": "success", "iOS calibration": "success"},
+        "suites.yml": {"All suites": "success"}}
 
 
 def pull(**changes):
@@ -46,14 +51,16 @@ def pull(**changes):
 
 
 class LandTests(unittest.TestCase):
-    def land(self, *flags, base=BASE, pulls=None, merge=None, reset=True):
+    def land(self, *flags, base=BASE, pulls=None, merge=None, reset=True,
+             runs=RUNS, jobs=JOBS):
         with tempfile.TemporaryDirectory() as folder:
             root = pathlib.Path(folder)
             (root / "gh").write_text(FAKE_GH.format(python=sys.executable))
             (root / "gh").chmod(0o755)
             (root / "calls").touch()
             (root / "state.json").write_text(json.dumps(
-                {"pulls": pulls or [pull()], "merge": merge, "reset": reset}))
+                {"pulls": pulls or [pull()], "merge": merge, "reset": reset,
+                 "runs": runs, "jobs": jobs}))
             environment = {**os.environ, "FAKE_GH": folder,
                            "PATH": folder + os.pathsep + os.environ["PATH"]}
             result = subprocess.run([sys.executable, str(LAND), "5", HEAD, base, *flags],
@@ -73,6 +80,34 @@ class LandTests(unittest.TestCase):
         result, calls, _ = self.land()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(all(not extra for _, extra in calls))
+
+    def test_missing_or_unsuccessful_check_blocks_landing(self):
+        cases = {}
+        for workflow, jobs in JOBS.items():
+            cases[f"{workflow} never ran"] = {"runs": {**RUNS, workflow: []}}
+            for conclusion in ("failure", "cancelled", None):
+                cases[f"{workflow} {conclusion}"] = {"runs": {**RUNS, workflow: [conclusion]}}
+            for job in jobs:
+                others = {name: result for name, result in jobs.items() if name != job}
+                cases[f"{job} missing"] = {"jobs": {**JOBS, workflow: others}}
+                for conclusion in ("failure", "skipped", None):
+                    cases[f"{job} {conclusion}"] = {
+                        "jobs": {**JOBS, workflow: {**jobs, job: conclusion}}}
+        for name, case in cases.items():
+            with self.subTest(name):
+                result, _, states = self.land(
+                    "--land", merge={"merged": True, "sha": "c" * 40}, **case)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(states, [])
+
+    def test_ruleset_requires_the_same_checks(self):
+        ruleset = json.loads((LAND.parents[1] / ".github/rules/main.json").read_text())
+        required = next(rule["parameters"]["required_status_checks"] for rule in ruleset["rules"]
+                        if rule["type"] == "required_status_checks")
+        # 15368 is GitHub Actions, so no other app can report these checks.
+        self.assertEqual({check["context"] for check in required
+                          if check.get("integration_id") == 15368},
+                         {job for jobs in JOBS.values() for job in jobs})
 
     def test_malformed_base_stops_before_any_request(self):
         for base in ("main", BASE[:7], BASE + "\n", BASE.upper()):
