@@ -112,6 +112,19 @@ class PathRejection(ManifestCase):
         self.task.symlink_to(self.scratch / "elsewhere", True)
         self.assertRejected("task.json", "symlink")
 
+    def test_oversized_files(self):
+        for name, field in (("README.md", "prompt"), ("starter/Selection.swift", "starter"),
+                            ("grader/SelectionTests.swift", "grader"),
+                            ("reference/Selection.swift", "reference")):
+            path = self.task / name
+            original = path.read_bytes()
+            with self.subTest(name):
+                path.write_bytes(original.ljust(1 << 20))
+                self.assertFalse([e for e in validate.check(self.path) if "larger" in e])
+                path.write_bytes(original.ljust((1 << 20) + 1))
+                self.assertRejected(field, "is larger than 1048576 bytes")
+            path.write_bytes(original)
+
     def test_executable_prompt_or_manifest(self):
         for name, field in (("README.md", "prompt"), ("task.json", "task.json")):
             (self.task / name).chmod(0o755)

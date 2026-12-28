@@ -27,7 +27,8 @@ simulator.
 ## What the agent gets
 
 It starts in a temporary workspace holding `PROMPT.md` and `starter/`. The copy
-must match the starter digest. The grader, reference and `task.json` are never copied.
+must match the starter digest, and the prompt is checked again for links, permissions and size
+before it is copied. The grader, reference and `task.json` are never copied.
 The agent gets an empty `HOME` and `TMPDIR`, plus `PATH`, `LANG` and `DEVELOPER_DIR` if set.
 No other environment variables are passed on. The workspace is deleted afterward.
 

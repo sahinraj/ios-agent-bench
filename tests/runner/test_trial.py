@@ -191,6 +191,34 @@ class Export(TrialCase):
         with mock.patch.object(validate, "inspect", change_afterward):
             self.assertNotLaunched("starter")
 
+    def test_prompt_changed_after_validation(self):
+        original, prompt = validate.inspect, self.task / "PROMPT.md"
+
+        def grow():
+            prompt.write_bytes(b"x" * (validate.MAX_FILE_BYTES + 1))
+
+        def link():
+            prompt.unlink()
+            prompt.symlink_to("grader/CounterTests.swift")
+
+        for index, (change, detail) in enumerate((
+                (grow, "is larger than"), (link, "symlink"),
+                (lambda: prompt.chmod(0o755), "is executable"), (prompt.unlink, "does not exist"))):
+            def change_afterward(path):
+                result = original(path)
+                change()
+                return result
+
+            with self.subTest(detail), mock.patch.object(validate, "inspect", change_afterward):
+                self.out = self.scratch / f"runs{index}"
+                self.assertNotLaunched(detail)
+            prompt.unlink(missing_ok=True)
+            prompt.write_text("Make next(_:) count up.\n")
+
+    def test_oversized_task_files_are_refused_before_a_trial_exists(self):
+        (self.task / "PROMPT.md").write_bytes(b"x" * (validate.MAX_FILE_BYTES + 1))
+        self.assertRefused("prompt: .* is larger than")
+
     def test_agent_that_cannot_start(self):
         record = trial.run_trial(self.prepare(), self.config,
                                  [str(self.scratch / "absent")], self.out, trial_id="t1")

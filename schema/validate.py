@@ -16,6 +16,7 @@ import stat
 import sys
 
 SCHEMA = json.loads(pathlib.Path(__file__).with_name("task.schema.json").read_text("utf-8"))
+MAX_FILE_BYTES = 1 << 20
 SAFE_PATH = SCHEMA["$defs"]["path"]["pattern"]
 KEYWORDS = {
     "$ref", "const", "enum", "type", "description", "pattern", "maxLength", "minimum",
@@ -81,9 +82,10 @@ def locate(root, relative, directory):
     for part in relative.split("/"):
         path = path / part
         try:
-            mode = path.lstat().st_mode
+            info = path.lstat()
         except (FileNotFoundError, NotADirectoryError):
             return None, f"{relative!r} does not exist"
+        mode = info.st_mode
         if stat.S_ISLNK(mode):
             return None, f"{relative!r} goes through a symlink"
     if directory and not stat.S_ISDIR(mode):
@@ -92,6 +94,8 @@ def locate(root, relative, directory):
         return None, f"{relative!r} must be a regular file"
     if not directory and mode & 0o111:
         return None, f"{relative!r} is executable"
+    if not directory and info.st_size > MAX_FILE_BYTES:
+        return None, f"{relative!r} is larger than {MAX_FILE_BYTES} bytes"
     return path, None
 
 
@@ -102,7 +106,8 @@ def scan(root):
     while pending:
         for path in sorted(pending.pop().iterdir()):
             name = path.relative_to(root).as_posix()
-            mode = path.lstat().st_mode
+            info = path.lstat()
+            mode = info.st_mode
             twin = seen.setdefault(name.casefold(), name)
             if twin != name:
                 reasons.append(f"{name!r} collides with {twin!r} when case is ignored")
@@ -116,6 +121,8 @@ def scan(root):
                 reasons.append(f"{name!r} is not a regular file")
             elif mode & 0o111:
                 reasons.append(f"{name!r} is executable")
+            elif info.st_size > MAX_FILE_BYTES:
+                reasons.append(f"{name!r} is larger than {MAX_FILE_BYTES} bytes")
             else:
                 files[name] = path
     return files, reasons

@@ -28,7 +28,6 @@ from decimal import Decimal
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "schema"))
 import validate  # noqa: E402
 
-MAX_FILE_BYTES = 1 << 20
 MAX_VIOLATIONS = 50
 MAX_LINE_BYTES = 1 << 16
 DRAIN_SECONDS = 2
@@ -143,8 +142,8 @@ def read_tree(root):
                 yield name, None, "is a link or special file"
             elif info.st_mode & 0o111:
                 yield name, None, "is executable"
-            elif info.st_size > MAX_FILE_BYTES:
-                yield name, None, f"is larger than {MAX_FILE_BYTES} bytes"
+            elif info.st_size > validate.MAX_FILE_BYTES:
+                yield name, None, f"is larger than {validate.MAX_FILE_BYTES} bytes"
             else:
                 yield name, path.read_bytes(), None
         except OSError as error:
@@ -159,8 +158,11 @@ def write_tree(root, files):
 
 
 def export(task, manifest, workspace):
-    """Copy the validated prompt and starter, and return the workspace as {name: bytes}."""
-    files = {"PROMPT.md": (task / manifest["prompt"]).read_bytes()}
+    """Recheck and copy the prompt and starter, and return the workspace as {name: bytes}."""
+    prompt, problem = validate.locate(task, manifest["prompt"], directory=False)
+    if problem:
+        raise ExportError(f"prompt: {problem}")
+    files = {"PROMPT.md": prompt.read_bytes()}
     for name, data, problem in read_tree(task / manifest["starter"]):
         if problem:
             raise ExportError(f"starter: {name!r} {problem}")
