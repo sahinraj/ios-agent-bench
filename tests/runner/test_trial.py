@@ -14,7 +14,8 @@ from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 RUNNER = HERE.parents[1] / "runner" / "trial.py"
-sys.path.insert(0, str(RUNNER.parent))
+sys.path[:0] = [str(RUNNER.parent), str(HERE.parents[1] / "grader")]
+import evaluate  # noqa: E402
 import trial  # noqa: E402
 import validate  # noqa: E402  (trial adds schema/ to the path)
 
@@ -438,6 +439,22 @@ class Edits(TrialCase):
                                cwd=self.task / "starter", check=True)
                 self.assertEqual(source.read_bytes(), content)
                 source.write_text(COUNTER)
+
+    def test_patch_ignores_a_repository_around_the_workspace(self):
+        for command in (["init", "-q"], ["config", "core.autocrlf", "true"],
+                        ["config", "core.abbrev", "16"]):
+            subprocess.run(["git", "-C", str(self.scratch), *command], check=True)
+        for index, (before, after) in enumerate((
+                (b"a\nb\n", b"a\nc\n"), (b"a\r\nb\r\n", b"a\r\nc\r\n"))):
+            with self.subTest(before):
+                diff = self.scratch / f"diff{index}"
+                trial.write_tree(diff, {"a/File.swift": before, "b/File.swift": after})
+                patch = trial.make_patch(diff)
+                self.assertRegex(patch, rb"(?m)^index [0-9a-f]{7}\.\.[0-9a-f]{7} ")
+                digest = validate.starter_digest(diff / "b")
+                self.assertEqual(
+                    evaluate.apply_patch({"File.swift": before}, patch, ["File.swift"], digest),
+                    {"File.swift": after})
 
     def test_no_edit(self):
         record = self.run_agent("idle")

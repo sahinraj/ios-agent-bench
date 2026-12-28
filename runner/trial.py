@@ -196,9 +196,12 @@ def collect(workspace, exported, editable):
 
 def make_patch(scratch):
     """Return a Git patch, relative to the starter, from scratch/a to scratch/b."""
-    # Ignore the maintainer's Git configuration so the same edit gives the same patch.
+    # Ignore the maintainer's Git configuration, and any repository around the scratch folder,
+    # so the same edit gives the same patch.
+    scratch = scratch.resolve()
     env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(scratch),
-           "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+           "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+           "GIT_CEILING_DIRECTORIES": str(scratch.parent)}
     result = subprocess.run(
         ["git", "diff", "--no-index", "--no-prefix", "--no-ext-diff", "--no-textconv",
          "--no-color", "--binary", "a", "b"],
