@@ -21,6 +21,7 @@
       "required_status_checks": [
         {"context": "Repository hygiene", "integration_id": 15368},
         {"context": "iOS calibration", "integration_id": 15368},
+        {"context": "All suites", "integration_id": 15368},
         {"context": "maintainer/validated"}
       ]
     }}
