@@ -28,6 +28,12 @@ VERSION = re.compile(r"[0-9]+(\.[0-9]+){1,2}")
 FAILURES = {"build-failed": "build-failure", "timed-out": "timeout"}
 
 
+# The node types in xcresulttool's schemas 0.1.0 and 0.2.0 that describe a test case and can lack
+# a result. Any other type inside a test case is an attempt at it, so it needs one.
+NOTES = ("Failure Message", "Source Code Reference", "Attachment", "Expression", "Test Value",
+         "Runtime Warning", "Skip Message", "Expected Failure")
+
+
 class Unusable(Exception):
     """Evidence or a task manifest that cannot support any verdict."""
 
@@ -129,11 +135,10 @@ def children(node):
 
 def nested_results(node):
     """Every result recorded for a test case, including each retry, argument and device."""
-    yield node.get("result")
+    if "result" in node or node.get("nodeType") not in NOTES:
+        yield node.get("result")
     for child in children(node):
-        # Notes such as attachments carry no result of their own.
-        if "result" in child or "children" in child:
-            yield from nested_results(child)
+        yield from nested_results(child)
 
 
 def from_simulator(devices, runtime):
@@ -221,7 +226,11 @@ def judge_run(folder, run, required):
 
 def grade(task_path, candidate_path, control_path):
     """Return the verdict. Raises Unusable only when the task manifest itself is unusable."""
-    task = read_task(task_path)
+    return adjudicate(read_task(task_path), candidate_path, control_path)
+
+
+def adjudicate(task, candidate_path, control_path):
+    """Return the verdict for a manifest that read_task has already accepted."""
     runs, judged = {}, {}
     for label, path in (("candidate", candidate_path), ("control", control_path)):
         folder = pathlib.Path(path)

@@ -49,6 +49,14 @@ def read_files(root):
     return files
 
 
+def digest(files):
+    """Return the digest schema/validate.py gives a directory holding these files."""
+    with tempfile.TemporaryDirectory(prefix="evaluate-") as scratch:
+        root = pathlib.Path(scratch).resolve() / "files"
+        trial.write_tree(root, files)
+        return validate.starter_digest(root)
+
+
 def module_name(tests):
     """Return the module the task's tests import. The manifest does not name it."""
     source = b"\n".join(data for name, data in tests.items() if name.endswith(".swift"))
@@ -74,8 +82,14 @@ def read_trial(folder, manifest):
         raise grade.Unusable("trial.json is 'collected', but agentLaunched is not true")
     for field, wanted in (("taskId", manifest["id"]), ("taskRevision", manifest["revision"]),
                           ("starterDigest", manifest["starterDigest"])):
-        if record.get(field) != wanted:
+        # The type matters too, because Python calls 1, 1.0 and true equal.
+        if type(record.get(field)) is not type(wanted) or record[field] != wanted:
             raise grade.Unusable(f"trial.json {field} does not match the task")
+    for field, wanted in (("stopReason", "completed"), ("violations", [])):
+        if record.get(field) != wanted:
+            raise grade.Unusable(f"trial.json is 'collected', but {field} is not {wanted!r}")
+    if not isinstance(record.get("candidateDigest"), str):
+        raise grade.Unusable("trial.json is 'collected', but candidateDigest is not a string")
     if not trial.is_text(record.get("environmentId")):
         raise grade.Unusable("trial.json environmentId must be a non-empty string")
     return record
@@ -155,7 +169,7 @@ def create_simulator(build):
 def delete_simulator(simulator, folder):
     for action in ("shutdown", "delete"):  # Shutting down fails if it never started.
         code = run(["xcrun", "simctl", action, simulator], 120, folder / f"{action}.log")
-    if code:
+    if code != 0:  # None means that it ran out of time.
         print(f"could not delete simulator {simulator}", file=sys.stderr)
 
 
@@ -246,6 +260,8 @@ def evaluate(path, home):
     if environment != record.get("environment"):
         raise grade.Unusable(f"this toolchain is not the trial's: {json.dumps(environment)} here, "
                              f"{json.dumps(record.get('environment'))} in trial.json")
+    # Taken from what is tested below, since the task's files could change during the builds.
+    grader_digest, reference_digest = digest(tests), digest(reference)
     folder = new_folder(home)
     started = trial.now()
     # The control goes first, so candidate code has not run on this machine yet.
@@ -256,9 +272,10 @@ def evaluate(path, home):
         "trialId": record["trialId"],
         "startedAt": started,
         "candidateDigest": record["candidateDigest"],
-        "graderDigest": validate.starter_digest(task / manifest["grader"]),
-        "referenceDigest": validate.starter_digest(task / manifest["reference"]),
-        "verdict": grade.grade(path, folder / "candidate", folder / "control"),
+        "graderDigest": grader_digest,
+        "referenceDigest": reference_digest,
+        # Not grade.grade, which would read task.json again after candidate code has run.
+        "verdict": grade.adjudicate(manifest, folder / "candidate", folder / "control"),
     })
     return folder
 

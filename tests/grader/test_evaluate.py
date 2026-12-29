@@ -1,4 +1,6 @@
 """Offline tests for the step between the runner and the grader. Xcode is fake_xcode.py."""
+import contextlib
+import io
 import json
 import os
 import pathlib
@@ -200,6 +202,14 @@ class Checkout(EvaluateCase):
         time.sleep(0.5)
         self.assertEqual(beat.read_text(), last, "the child is still running")
 
+    def test_simulator_that_may_be_left_behind_is_reported(self):
+        for code, warned in ((None, True), (1, True), (0, False)):
+            with self.subTest(code), mock.patch.object(evaluate, "run", return_value=code), \
+                    contextlib.redirect_stderr(io.StringIO()) as errors:
+                evaluate.delete_simulator("SIMULATOR-1", self.scratch)
+                self.assertEqual("could not delete simulator SIMULATOR-1" in errors.getvalue(),
+                                 warned)
+
     def test_evaluating_again_keeps_the_first_record(self):
         self.run_trial(REFERENCE)
         first, _ = self.evaluate()
@@ -208,6 +218,55 @@ class Checkout(EvaluateCase):
         self.assertEqual([first.name, second.name], ["evaluation-1", "evaluation-2"])
         verdict = json.loads((first / "evaluation.json").read_text())["verdict"]
         self.assertEqual(verdict["outcome"], "passed")
+
+    def test_digests_are_of_the_files_that_were_tested(self):
+        """The task's files can change during the builds, which take many minutes."""
+        self.run_trial(REFERENCE)
+        folders = {"graderDigest": self.task / "grader", "referenceDigest": self.task / "reference"}
+        before = {name: validate.starter_digest(folder) for name, folder in folders.items()}
+        record_run, tested = evaluate.record_run, []
+
+        def edit_then_run(folder, manifest, sources, tests, *rest):
+            for path in (*folders["graderDigest"].iterdir(), *folders["referenceDigest"].iterdir()):
+                path.write_text(path.read_text() + "// edited during the evaluation\n")
+            tested.append((sources, tests))
+            record_run(folder, manifest, sources, tests, *rest)
+        with mock.patch.object(evaluate, "record_run", edit_then_run):
+            _, evaluation = self.evaluate()
+        self.assertEqual({name: evaluation[name] for name in folders}, before)
+        for name, folder in folders.items():
+            self.assertNotEqual(validate.starter_digest(folder), before[name])
+        for files in (tested[0][0], *(tests for _, tests in tested)):
+            self.assertNotIn(b"edited during", b"".join(files.values()))
+
+    def test_verdict_uses_the_manifest_the_evaluation_started_with(self):
+        """Candidate code runs before the verdict, so task.json is not read again."""
+        path = self.task / "task.json"
+        original = path.read_text()
+        manifest = json.loads(original)
+        edits = {
+            "requiredTests": {**manifest, "requiredTests": manifest["requiredTests"][:1]},
+            "simulatorRuntime": {**manifest, "simulatorRuntime": "18.0"},
+            "minimumSDK": {**manifest, "minimumSDK": "27.0"},
+            "revision": {**manifest, "revision": 2}}
+        texts = {**{name: json.dumps(edit) for name, edit in edits.items()},
+                 "malformed": "{", "deleted": None}
+        record_run = evaluate.record_run
+        for source, outcome in ((REFERENCE, "passed"), (None, "test-failure")):
+            for name, text in texts.items():
+                with self.subTest(name, outcome=outcome):
+                    path.write_text(original)
+                    shutil.rmtree(self.home, ignore_errors=True)
+                    self.run_trial(source)
+
+                    def run_then_edit(*args):
+                        record_run(*args)
+                        path.unlink(missing_ok=True) if text is None else path.write_text(text)
+                    with mock.patch.object(evaluate, "record_run", run_then_edit):
+                        _, evaluation = self.assertOutcome(outcome)
+                    verdict = evaluation["verdict"]
+                    self.assertEqual(verdict["taskRevision"], manifest["revision"])
+                    self.assertEqual(set(verdict["tests"]), set(manifest["requiredTests"]))
 
     def test_module_comes_from_the_tests(self):
         tests = self.task / "grader/SelectionTests.swift"
@@ -236,6 +295,26 @@ class Refusals(EvaluateCase):
             with self.subTest(field):
                 self.set_trial(**{**good, field: value})
                 self.assertRefused(field)
+
+    def test_collected_trial_that_contradicts_itself(self):
+        self.run_trial(REFERENCE)
+        path = self.home / "trial.json"
+        good = json.loads(path.read_text())
+        for version in (2, 3):
+            record = {**good, "schemaVersion": version}
+            if version == 2:
+                del record["agentLaunched"]
+            for field, values in {"taskRevision": (True, 1.0, "1", None),
+                                  "stopReason": ("wall-limit", None),
+                                  "violations": (["x"], None, False),
+                                  "candidateDigest": (None, 1)}.items():
+                for value in values:
+                    with self.subTest(version=version, field=field, value=value):
+                        path.write_text(json.dumps({**record, field: value}))
+                        self.assertRefused(field)
+                with self.subTest(version=version, missing=field):
+                    path.write_text(json.dumps({k: v for k, v in record.items() if k != field}))
+                    self.assertRefused(field)
 
     def test_older_record_versions(self):
         self.run_trial(REFERENCE)

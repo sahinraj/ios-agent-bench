@@ -1,5 +1,7 @@
 """Offline tests for the scorer. records.py builds the synthetic plan and records."""
+import contextlib
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -41,6 +43,15 @@ class ScoreCase(unittest.TestCase):
         value = json.loads(path.read_text())
         change(value)
         path.write_text(json.dumps(value))
+
+    @contextlib.contextmanager
+    def unreadable(self, name, mode):
+        path = self.runs / name
+        path.chmod(mode)
+        try:
+            yield
+        finally:
+            path.chmod(0o700)  # Otherwise the scratch folder cannot be removed.
 
     def reset(self):
         shutil.rmtree(self.runs)
@@ -423,6 +434,34 @@ class Evaluations(ScoreCase):
                 self.rewrite(name, lambda e: e["verdict"].update({field: value}))
                 self.assertBlocked(self.score(), "mismatch")
 
+    def test_evaluation_cannot_start_before_its_trial(self):
+        # The trial started at 10:00 UTC.
+        for started, usable in (("2020-01-01T00:00:00+00:00", False),
+                                ("2027-01-05T09:59:59.999+00:00", False),
+                                ("2027-01-05T10:30:00+01:00", False),
+                                ("2027-01-05T10:00:00+00:00", True),
+                                ("2027-01-05T09:30:00-01:00", True)):
+            with self.subTest(started):
+                self.reset()
+                self.add("a1", "passed")
+                self.rewrite("a1/evaluation-1/evaluation.json",
+                             lambda e: e.update(startedAt=started))
+                report = self.score()
+                if usable:
+                    self.assertEqual(report["status"], "complete", report["issues"])
+                else:
+                    self.assertBlocked(report, "mismatch")
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read everything")
+    def test_unreadable_evaluation_is_not_an_interruption(self):
+        """It could hold a different verdict, so a later evaluation does not resolve it."""
+        self.add_evaluations("test-failure", "passed")
+        with self.unreadable("a1/evaluation-1", 0o000):
+            report = self.score()
+        self.assertBlocked(report, "invalid-evidence")
+        self.assertEqual(self.history(report), [(1, "unusable", None),
+                                                (2, "completed", "passed")])
+
     def test_evaluation_that_contradicts_itself(self):
         name = "a1/evaluation-1/evaluation.json"
         for outcome, change in (
@@ -465,6 +504,27 @@ class Trials(ScoreCase):
         self.assertEqual(report["trials"][0]["result"], "unresolved")
         records.write(self.runs / "a1")  # The runner was killed before writing trial.json.
         self.assertBlocked(self.score(), "missing-record")
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read everything")
+    def test_unreadable_trial(self):
+        self.plan = make_plan(planned("a1", retries=["a1-retry"]), planned("b1", "beta"))
+        for name in ("a1", "a1-retry", "b1"):
+            self.add(name, "passed")
+        # No access, names without contents, and contents without names.
+        for mode in (0o000, 0o400, 0o100):
+            with self.subTest(oct(mode)):
+                with self.unreadable("a1", mode):
+                    report = self.score()
+                self.assertBlocked(report, "invalid-evidence")
+                self.assertEqual([(i["code"], i["trialId"]) for i in report["issues"]],
+                                 [("invalid-evidence", "a1")])
+                self.assertEqual([t["result"] for t in report["trials"]], ["unresolved", "passed"])
+                self.assertNotIn(str(self.scratch), json.dumps(report))
+                with self.unreadable("a1-retry", mode):
+                    report = self.score()
+                self.assertEqual((report["status"], report["issues"]), ("complete", []))
+                self.assertEqual([(i["code"], i["trialId"]) for i in report["retryIssues"]],
+                                 [("invalid-evidence", "a1-retry")])
 
     def test_cancelled_trial_is_not_an_infrastructure_exclusion(self):
         self.add("a1", status="invalid", stop_reason="cancelled")
