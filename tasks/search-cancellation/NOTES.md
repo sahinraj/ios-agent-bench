@@ -13,5 +13,6 @@ grader and solution can all have been seen before. Do not export this file to a 
 - **`check.py` checks these fixtures only.** Score submissions with a grader that reads
   the xcresult bundle, compares it with a reference run and isolates the candidate.
 - **Results belong to one environment.** On a simulator, `check.py` uses only the runtime
-  in `task.json` and stops if it is missing. Report macOS and Linux results separately.
+  in `task.json`, or a patch release of it, and stops if neither is installed. Report macOS
+  and Linux results separately.
 - **Linux results are a development check.** They come from the log, without an xcresult.

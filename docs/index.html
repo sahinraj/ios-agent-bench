@@ -418,13 +418,17 @@
             <div class="cmd-card-head">
               <div>
                 <h3>Offline unit suites</h3>
-                <span>Grader, runner (fake Xcode tools), and validator</span>
+                <span>Grader, runner (fake Xcode tools), validator, scorer, landing script, PR labeler, and search task check</span>
               </div>
               <button class="copy-btn" type="button" data-copy="cmd-unit">Copy</button>
             </div>
             <div class="cmd-box"><code id="cmd-unit"><span class="prompt">$</span>python3 -m unittest discover -s tests/grader
 <span class="prompt">$</span>python3 -m unittest discover -s tests/runner
-<span class="prompt">$</span>python3 -m unittest discover -s tests/schema</code></div>
+<span class="prompt">$</span>python3 -m unittest discover -s tests/schema
+<span class="prompt">$</span>python3 -m unittest discover -s tests/scorer
+<span class="prompt">$</span>python3 -m unittest discover -s tests/land
+<span class="prompt">$</span>python3 -m unittest discover -s tests/labeler
+<span class="prompt">$</span>python3 -m unittest discover -s tests/search-cancellation</code></div>
           </div>
 
           <div class="cmd-card">
