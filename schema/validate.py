@@ -16,6 +16,8 @@ import stat
 import sys
 
 SCHEMA = json.loads(pathlib.Path(__file__).with_name("task.schema.json").read_text("utf-8"))
+REPOSITORY = pathlib.Path(__file__).resolve().parents[1]
+MAX_FILE_BYTES = 1 << 20
 SAFE_PATH = SCHEMA["$defs"]["path"]["pattern"]
 KEYWORDS = {
     "$ref", "const", "enum", "type", "description", "pattern", "maxLength", "minimum",
@@ -81,9 +83,10 @@ def locate(root, relative, directory):
     for part in relative.split("/"):
         path = path / part
         try:
-            mode = path.lstat().st_mode
+            info = path.lstat()
         except (FileNotFoundError, NotADirectoryError):
             return None, f"{relative!r} does not exist"
+        mode = info.st_mode
         if stat.S_ISLNK(mode):
             return None, f"{relative!r} goes through a symlink"
     if directory and not stat.S_ISDIR(mode):
@@ -92,6 +95,8 @@ def locate(root, relative, directory):
         return None, f"{relative!r} must be a regular file"
     if not directory and mode & 0o111:
         return None, f"{relative!r} is executable"
+    if not directory and info.st_size > MAX_FILE_BYTES:
+        return None, f"{relative!r} is larger than {MAX_FILE_BYTES} bytes"
     return path, None
 
 
@@ -102,7 +107,8 @@ def scan(root):
     while pending:
         for path in sorted(pending.pop().iterdir()):
             name = path.relative_to(root).as_posix()
-            mode = path.lstat().st_mode
+            info = path.lstat()
+            mode = info.st_mode
             twin = seen.setdefault(name.casefold(), name)
             if twin != name:
                 reasons.append(f"{name!r} collides with {twin!r} when case is ignored")
@@ -116,6 +122,8 @@ def scan(root):
                 reasons.append(f"{name!r} is not a regular file")
             elif mode & 0o111:
                 reasons.append(f"{name!r} is executable")
+            elif info.st_size > MAX_FILE_BYTES:
+                reasons.append(f"{name!r} is larger than {MAX_FILE_BYTES} bytes")
             else:
                 files[name] = path
     return files, reasons
@@ -224,6 +232,24 @@ def refuse_constant(name):
     raise ValueError(f"{name} is not a JSON number")
 
 
+def linked_parent(task):
+    """Return the first symlink inside this repository that the path to a task goes through.
+
+    Links at or above the repository are the machine's own, such as /tmp on a Mac.
+    """
+    folder = pathlib.Path(task.anchor)  # Always the real folder, so ".." is its parent.
+    for part in task.parts[1:]:
+        if part == "..":
+            folder = folder.parent
+            continue
+        step = folder / part
+        if step.is_symlink() and any(
+                parent.samefile(REPOSITORY) for parent in (folder, *folder.parents)):
+            return step
+        folder = step.resolve()
+    return None
+
+
 def inspect(path):
     """Return (manifest, errors). The manifest is None unless it is a JSON object."""
     path = pathlib.Path(path).absolute()
@@ -233,6 +259,9 @@ def inspect(path):
         _, reason = locate(path.parent, path.name, directory=False)
         if reason:
             return None, [f"task.json: {reason}"]
+        link = linked_parent(path.parent)
+        if link:
+            return None, [f"task.json: {link.name!r} above its task directory is a symlink"]
         manifest = json.loads(path.read_bytes().decode("utf-8"),
                               object_pairs_hook=unique_keys, parse_constant=refuse_constant)
         if type(manifest) is not dict:

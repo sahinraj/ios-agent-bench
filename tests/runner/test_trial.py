@@ -14,7 +14,8 @@ from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 RUNNER = HERE.parents[1] / "runner" / "trial.py"
-sys.path.insert(0, str(RUNNER.parent))
+sys.path[:0] = [str(RUNNER.parent), str(HERE.parents[1] / "grader")]
+import evaluate  # noqa: E402
 import trial  # noqa: E402
 import validate  # noqa: E402  (trial adds schema/ to the path)
 
@@ -189,6 +190,34 @@ class Export(TrialCase):
 
         with mock.patch.object(validate, "inspect", change_afterward):
             self.assertNotLaunched("starter")
+
+    def test_prompt_changed_after_validation(self):
+        original, prompt = validate.inspect, self.task / "PROMPT.md"
+
+        def grow():
+            prompt.write_bytes(b"x" * (validate.MAX_FILE_BYTES + 1))
+
+        def link():
+            prompt.unlink()
+            prompt.symlink_to("grader/CounterTests.swift")
+
+        for index, (change, detail) in enumerate((
+                (grow, "is larger than"), (link, "symlink"),
+                (lambda: prompt.chmod(0o755), "is executable"), (prompt.unlink, "does not exist"))):
+            def change_afterward(path):
+                result = original(path)
+                change()
+                return result
+
+            with self.subTest(detail), mock.patch.object(validate, "inspect", change_afterward):
+                self.out = self.scratch / f"runs{index}"
+                self.assertNotLaunched(detail)
+            prompt.unlink(missing_ok=True)
+            prompt.write_text("Make next(_:) count up.\n")
+
+    def test_oversized_task_files_are_refused_before_a_trial_exists(self):
+        (self.task / "PROMPT.md").write_bytes(b"x" * (validate.MAX_FILE_BYTES + 1))
+        self.assertRefused("prompt: .* is larger than")
 
     def test_agent_that_cannot_start(self):
         record = trial.run_trial(self.prepare(), self.config,
@@ -439,6 +468,22 @@ class Edits(TrialCase):
                 self.assertEqual(source.read_bytes(), content)
                 source.write_text(COUNTER)
 
+    def test_patch_ignores_a_repository_around_the_workspace(self):
+        for command in (["init", "-q"], ["config", "core.autocrlf", "true"],
+                        ["config", "core.abbrev", "16"]):
+            subprocess.run(["git", "-C", str(self.scratch), *command], check=True)
+        for index, (before, after) in enumerate((
+                (b"a\nb\n", b"a\nc\n"), (b"a\r\nb\r\n", b"a\r\nc\r\n"))):
+            with self.subTest(before):
+                diff = self.scratch / f"diff{index}"
+                trial.write_tree(diff, {"a/File.swift": before, "b/File.swift": after})
+                patch = trial.make_patch(diff)
+                self.assertRegex(patch, rb"(?m)^index [0-9a-f]{7}\.\.[0-9a-f]{7} ")
+                digest = validate.starter_digest(diff / "b")
+                self.assertEqual(
+                    evaluate.apply_patch({"File.swift": before}, patch, ["File.swift"], digest),
+                    {"File.swift": after})
+
     def test_no_edit(self):
         record = self.run_agent("idle")
         self.assertEnded(record, "collected", "completed")
@@ -503,6 +548,26 @@ class Lifecycle(TrialCase):
     def test_child_that_leaves_the_process_group_fails_the_trial(self):
         self.addCleanup(lambda: os.kill(int(self.note.read_text().split()[1]), signal.SIGKILL))
         self.assertEnded(self.run_agent("escape", self.note), "failed", "background-process")
+
+    def test_unfinished_line_from_an_escaped_process(self):
+        """Output that is still open can end mid-report, which is not the agent's error."""
+        for index, (text, reason, tokens) in enumerate((
+                ('usage: {"tokens": 12', "background-process", None),
+                ('usage: {"tokens": 12}', "background-process", 12),
+                ('usage: {"tokens": 5001}', "token-limit", 5001),
+                ('usage: soon\nusage: {"tokens": 12', "agent-error", None))):
+            with self.subTest(text):
+                note = self.scratch / f"note{index}"
+                self.addCleanup(
+                    lambda note=note: os.kill(int(note.read_text().split()[1]), signal.SIGKILL))
+                code = (f"spawn({str(note)!r}, start_new_session=True); "
+                        f"sys.stdout.write({text!r})")
+                record = self.run_agent("python", code, trial_id=f"t{index}")
+                self.assertEnded(record, "failed", reason)
+                self.assertEqual(record["tokens"], tokens)
+
+    def test_unfinished_report_at_the_end_of_output(self):
+        self.assertEnded(self.run_agent("say", 'usage: {"tokens": 12'), "failed", "agent-error")
 
     def test_used_trial_id_is_refused(self):
         self.run_agent("fix")

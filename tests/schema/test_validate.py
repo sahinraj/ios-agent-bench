@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CALIBRATION = ROOT / "tasks/list-identity"
@@ -111,6 +112,53 @@ class PathRejection(ManifestCase):
         self.task.rename(self.scratch / "elsewhere")
         self.task.symlink_to(self.scratch / "elsewhere", True)
         self.assertRejected("task.json", "symlink")
+
+    def test_symlinked_parent_inside_the_repository(self):
+        """Links above the repository are fine. On a Mac, /tmp and /var are links."""
+        (self.scratch / "repo/real").mkdir(parents=True)
+        self.task.rename(self.scratch / "repo/real/list-identity")
+        (self.scratch / "repo/tasks").symlink_to("real", True)
+        (self.scratch / "link").symlink_to("repo", True)
+        for root in ("repo", "link"):
+            for start in ("repo", "link"):
+                with self.subTest(root=root, start=start), mock.patch.object(
+                        validate, "REPOSITORY", self.scratch / root):
+                    self.path = self.scratch / start / "tasks/list-identity/task.json"
+                    self.assertRejected("task.json", "symlink")
+                    self.path = self.scratch / start / "real/list-identity/task.json"
+                    self.assertEqual(validate.check(self.path), [])
+
+    def test_parent_steps_that_leave_or_stay_inside_the_repository(self):
+        """A relative path to a Mac's temporary folder leaves the repository, then meets /var."""
+        (self.scratch / "repo/real").mkdir(parents=True)
+        shutil.copytree(self.task, self.scratch / "repo/real/list-identity")
+        (self.scratch / "repo/tasks").symlink_to("real", True)
+        (self.scratch / "repo/alias").symlink_to("real/list-identity", True)
+        (self.scratch / "var").symlink_to(".", True)
+        with mock.patch.object(validate, "REPOSITORY", self.scratch / "repo"):
+            for path in ("repo/../var/list-identity", "repo/real/../../var/list-identity",
+                         "repo/real/../real/list-identity"):
+                with self.subTest(path):
+                    self.assertEqual(validate.check(self.scratch / path / "task.json"), [])
+            for path in ("repo/real/../tasks/list-identity", "repo/../repo/tasks/list-identity",
+                         "repo/alias/../list-identity", "repo/tasks/../real/list-identity",
+                         "repo/tasks/../../repo/real/list-identity", "var/repo/tasks/list-identity"):
+                with self.subTest(path):
+                    self.path = self.scratch / path / "task.json"
+                    self.assertRejected("task.json", "symlink")
+
+    def test_oversized_files(self):
+        for name, field in (("README.md", "prompt"), ("starter/Selection.swift", "starter"),
+                            ("grader/SelectionTests.swift", "grader"),
+                            ("reference/Selection.swift", "reference")):
+            path = self.task / name
+            original = path.read_bytes()
+            with self.subTest(name):
+                path.write_bytes(original.ljust(1 << 20))
+                self.assertFalse([e for e in validate.check(self.path) if "larger" in e])
+                path.write_bytes(original.ljust((1 << 20) + 1))
+                self.assertRejected(field, "is larger than 1048576 bytes")
+            path.write_bytes(original)
 
     def test_executable_prompt_or_manifest(self):
         for name, field in (("README.md", "prompt"), ("task.json", "task.json")):
