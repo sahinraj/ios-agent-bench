@@ -1211,6 +1211,7 @@ h3 {
   flex: 1;
 }
 
+.cmd-box code { white-space: pre-wrap; }
 .cmd-box .prompt { color: #5ce0b4; user-select: none; margin-right: 0.5rem; }
 
 .copy-btn {

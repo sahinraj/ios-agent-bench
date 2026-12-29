@@ -82,7 +82,7 @@
         { cls: 'log-cmd', text: '$ cp tasks/list-identity/starter/Selection.swift Sources/Calibration/' },
         { cls: 'log-cmd', text: '$ swift test' },
         { cls: 'log-muted', text: "Test Case '-[CalibrationTests.SelectionTests testReorder]' started." },
-        { cls: 'log-red', text: 'XCTAssertEqual failed: ("Optional(2)") is not equal to ("Optional(1)") - identity-regression' },
+        { cls: 'log-red', text: 'XCTAssertEqual failed: ("Optional(8)") is not equal to ("Optional(3)") - identity-regression' },
         { cls: 'log-red', text: 'RED: observed the expected selection regression' }
       ]
     },

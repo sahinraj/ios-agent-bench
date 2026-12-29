@@ -52,6 +52,7 @@ let package = Package(
 )
 """
 LOG_RESULT = re.compile(r"Test Case '(\w+)\.(\w+)' (passed|failed)")
+RUNTIME = re.compile(r"\.iOS-([0-9]+(?:-[0-9]+)+)$")
 
 
 def tool(*command):
@@ -63,18 +64,24 @@ def numbers(version):
 
 
 def pick_simulator():
-    """Return an iPhone on the manifest's runtime, or exit if this Mac cannot match it."""
+    """Return an iPhone on the newest patch release of the manifest's runtime, or exit."""
     sdk = tool("xcrun", "--sdk", "iphonesimulator", "--show-sdk-version").strip()
     if numbers(sdk) < numbers(MANIFEST["minimumSDK"]):
         sys.exit(f"SDK {sdk} is older than minimumSDK {MANIFEST['minimumSDK']}")
-    runtime = "iOS-" + MANIFEST["simulatorRuntime"].replace(".", "-")
+    wanted = MANIFEST["simulatorRuntime"]
     devices = json.loads(tool("xcrun", "simctl", "list", "devices", "available", "-j"))["devices"]
+    matching = []
     for name, found in devices.items():
-        for device in found:
-            if name.endswith("." + runtime) and device["name"].startswith("iPhone"):
-                print(f"iPhone simulator on {runtime}, SDK {sdk}", flush=True)
-                return device["udid"]
-    sys.exit(f"No available iPhone simulator on {runtime}, which task.json requires")
+        runtime = RUNTIME.search(name)
+        version = numbers(runtime[1].replace("-", ".")) if runtime else ()
+        if version[:2] == numbers(wanted):
+            matching += [(version, device["udid"]) for device in found
+                         if device["name"].startswith("iPhone")]
+    if not matching:
+        sys.exit(f"No available iPhone simulator on iOS {wanted}, which task.json requires")
+    version, udid = max(matching, key=lambda match: match[0])
+    print(f"iPhone simulator on iOS {'.'.join(map(str, version))}, SDK {sdk}", flush=True)
+    return udid
 
 
 def read_bundle(bundle):
