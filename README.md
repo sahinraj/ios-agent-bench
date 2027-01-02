@@ -49,3 +49,14 @@ using only scoped `GITHUB_TOKEN` permissions (`contents: read`, `pages: write`,
    Then load `https://sahinraj.github.io/ios-agent-bench/` in a browser and confirm
    no console errors, working calibration/task tabs and simulators, theme toggle,
    and links to `https://sahinraj.com`.
+
+### Verify the live merge checks
+
+After applying a reviewed change to `.github/rules/main.json`, check the effective rules on the default branch:
+
+```sh
+gh api repos/sahinraj/ios-agent-bench/rules/branches/main \
+  --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | [.context, .integration_id] | @tsv'
+```
+
+Confirm that **All suites** appears with GitHub Actions integration ID **15368**. If it is missing, add that check to the active default-branch ruleset in GitHub, preserve its other checks, and repeat the query. The checked-in rule and the landing script cannot enforce this check on merges made directly through GitHub until the live rule includes it.
